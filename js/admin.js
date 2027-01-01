@@ -93,6 +93,129 @@
     }
   }
 
+  function downloadCSV(filename, rows = []) {
+    if (!rows.length) return;
+    const headers = Object.keys(rows[0]);
+    const csv = [
+      headers.join(","),
+      ...rows.map((r) =>
+        headers.map((h) => `"${String(r[h] ?? "").replace(/"/g, '""')}"`).join(",")
+      )
+    ].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function openEditModal(table, item, modName) {
+    const d = window.ATL_APP.state.data;
+    const modal = document.getElementById("detailModal");
+    const body = document.getElementById("detailModalBody");
+    if (!modal || !body || !item) return;
+
+    const cats =
+      table === "services"
+        ? d.categories.services || []
+        : table === "projects"
+        ? d.categories.projects || []
+        : d.categories.downloads || [];
+
+    const galleryText = Array.isArray(item.gallery)
+      ? item.gallery.map((g) => (typeof g === "string" ? g : g?.url || "")).filter(Boolean).join("\n")
+      : "";
+
+    body.innerHTML = `
+      <span class="pill">Edit ${esc(table)}</span>
+      <h2 style="margin:10px 0 14px;">${esc(item.title || "Item")}</h2>
+      <form id="fEditItem" class="form-stack">
+        <div class="grid-2">
+          <label>Title <input id="edTitle" required value="${esc(item.title || "")}" /></label>
+          <label>Category <select id="edCat">${cats.map((c) => `<option ${c === item.category ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></label>
+        </div>
+        ${
+          table === "services"
+            ? `<div class="grid-3">
+                <label>Price (optional) <input id="edPrice" value="${esc(item.price || "")}" /></label>
+                <label>Website URL (optional) <input id="edWeb" value="${esc(item.websiteUrl || "")}" /></label>
+                <label>Fiverr URL (optional) <input id="edFiv" value="${esc(item.fiverrUrl || "")}" /></label>
+              </div>
+              <label>Upwork URL (optional) <input id="edUpw" value="${esc(item.upworkUrl || "")}" /></label>`
+            : table === "projects"
+            ? `<div class="grid-3">
+                <label>Budget (optional) <input id="edBudget" value="${esc(item.budget || "")}" /></label>
+                <label>Website URL (optional) <input id="edWeb" value="${esc(item.websiteUrl || "")}" /></label>
+                <label>Fiverr URL (optional) <input id="edFiv" value="${esc(item.fiverrUrl || "")}" /></label>
+              </div>
+              <label>Video URL (optional) <input id="edVid" value="${esc(item.videoUrl || "")}" /></label>`
+            : `<div class="grid-3">
+                <label>Version <input id="edVer" value="${esc(item.version || "1.0")}" /></label>
+                <label>Download URL <input id="edUrl" value="${esc(item.url || "")}" /></label>
+                <label>Website URL (optional) <input id="edWeb" value="${esc(item.websiteUrl || "")}" /></label>
+              </div>`
+        }
+        <label>Cover Image URL (optional) <input id="edImg" value="${esc(item.image || "")}" /></label>
+        <label>Gallery URLs (optional, newline/comma) <textarea id="edGal" rows="2">${esc(galleryText)}</textarea></label>
+        <label>Description <textarea id="edDesc" rows="3">${esc(item.desc || "")}</textarea></label>
+        ${
+          table === "projects"
+            ? `<div class="grid-2">
+                <label>Problem <input id="edProb" value="${esc(item.problem || "")}" /></label>
+                <label>Solution <input id="edSol" value="${esc(item.solution || "")}" /></label>
+              </div>`
+            : ""
+        }
+        <button type="submit" class="btn btn-primary" id="btnSaveEdit">Save Changes</button>
+      </form>
+    `;
+    modal.classList.add("open");
+
+    document.getElementById("fEditItem").onsubmit = async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById("btnSaveEdit");
+      pulse(btn, "saving", "Saving...");
+      try {
+        const patch = {
+          title: document.getElementById("edTitle").value.trim(),
+          category: document.getElementById("edCat").value,
+          image_url: document.getElementById("edImg").value.trim(),
+          gallery: parseGalleryInput(document.getElementById("edGal").value),
+          description: document.getElementById("edDesc").value.trim()
+        };
+        if (table === "services") {
+          patch.price = document.getElementById("edPrice").value.trim();
+          patch.website_url = document.getElementById("edWeb").value.trim();
+          patch.fiverr_url = document.getElementById("edFiv").value.trim();
+          patch.upwork_url = document.getElementById("edUpw").value.trim();
+        } else if (table === "projects") {
+          patch.budget = document.getElementById("edBudget").value.trim();
+          patch.website_url = document.getElementById("edWeb").value.trim();
+          patch.fiverr_url = document.getElementById("edFiv").value.trim();
+          patch.video_url = document.getElementById("edVid").value.trim();
+          patch.problem = document.getElementById("edProb").value.trim();
+          patch.solution = document.getElementById("edSol").value.trim();
+        } else {
+          patch.version = document.getElementById("edVer").value.trim();
+          patch.external_url = document.getElementById("edUrl").value.trim();
+          patch.website_url = document.getElementById("edWeb").value.trim();
+        }
+        const { error } = await window.ATL_DB.client.from(table).update(patch).eq("id", item.id);
+        if (error) throw error;
+        await window.ATL_DB.writeLog(`Updated ${table} item: ${patch.title}`);
+        await window.ATL_APP.refreshAll();
+        modal.classList.remove("open");
+        notify("Updated successfully", "ok");
+        render(modName);
+      } catch (err) {
+        pulse(btn, "error", "Failed");
+        notify(err.message || "Update failed", "err");
+      }
+    };
+  }
+
   async function render(mod = curMod) {
     bindSidebarNav();
     curMod = mod;
@@ -161,6 +284,42 @@
           <div class="panel table-wrap"><h3>Recent Activity Log</h3><table style="margin-top:10px;"><tr><th>Time</th><th>Action</th></tr>${
             logs.map((l) => `<tr><td>${esc(new Date(l.created_at).toLocaleString())}</td><td>${esc(l.action)}</td></tr>`).join("") || `<tr><td colspan="2" style="color:var(--muted);">No logs yet.</td></tr>`
           }</table></div>`;
+      } else if (mod === "visitors") {
+        const events = getLocalAnalytics().slice().reverse();
+        const uniqueReferrers = new Set(events.map((e) => e.referrer || "direct"));
+        box.innerHTML = `
+          <div class="kpi-grid">
+            <div class="stat-box"><small>Total Events</small><strong>${events.length}</strong></div>
+            <div class="stat-box"><small>Sessions</small><strong>${events.filter((e) => e.type === "session_start").length}</strong></div>
+            <div class="stat-box"><small>Outbound Clicks</small><strong>${events.filter((e) => e.type === "outbound_click").length}</strong></div>
+            <div class="stat-box"><small>Referrer Sources</small><strong>${uniqueReferrers.size}</strong></div>
+          </div>
+          <div class="panel table-wrap">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+              <div>
+                <h3>Visitors &amp; Interaction Stream</h3>
+                <small style="color:var(--muted);">Browser-side analytics (for real IP/city geo-data, connect Vercel/Edge headers or webhook).</small>
+              </div>
+              <button type="button" class="btn btn-danger btn-sm" id="btnClearVisitors">Clear Local Events</button>
+            </div>
+            <table>
+              <tr><th>Time</th><th>Event</th><th>Label / Page</th><th>Referrer</th></tr>
+              ${
+                events.slice(0, 100).map((ev) => `
+                  <tr>
+                    <td>${esc(new Date(ev.ts || Date.now()).toLocaleString())}</td>
+                    <td><span class="pill">${esc(ev.type || "event")}</span></td>
+                    <td>${esc(ev.label || ev.path || "-")}</td>
+                    <td>${esc(ev.referrer || "direct")}</td>
+                  </tr>`).join("") || `<tr><td colspan="4" style="color:var(--muted);">No visitor events recorded yet.</td></tr>`
+              }
+            </table>
+          </div>`;
+        document.getElementById("btnClearVisitors")?.addEventListener("click", () => {
+          localStorage.removeItem("atl_local_analytics_v1");
+          notify("Local visitor events cleared", "ok");
+          render("visitors");
+        });
       } else if (mod === "intro") {
         const iv = d.introVideos || { en: { enabled: false, url: "", poster: "" }, ur: { enabled: false, url: "", poster: "" } };
         let pendEnFile = null, pendUrFile = null, pendEnPoster = null, pendUrPoster = null;
@@ -383,7 +542,9 @@
             <label>Description (optional) <textarea id="asDesc" rows="2"></textarea></label>
             <button class="btn btn-primary" id="btnSaveSrv" type="submit">Publish Service</button>
           </form><p class="status-msg" id="stSrv"></p></div>
-          <div class="panel table-wrap"><table><tr><th>Title</th><th>Category</th><th>Price</th><th>Action</th></tr>${d.services.map((s) => `<tr><td>${esc(s.title)}</td><td>${esc(s.category)}</td><td>${esc(s.price || "-")}</td><td><button class="btn btn-danger btn-sm" data-del="services:${s.id}">Delete</button></td></tr>`).join("")}</table></div>`;
+          <div class="panel table-wrap"><table><tr><th>Title</th><th>Category</th><th>Price</th><th>Links</th><th>Actions</th></tr>${
+            d.services.map((s) => `<tr><td>${esc(s.title)}</td><td>${esc(s.category)}</td><td>${esc(s.price || "-")}</td><td>${[s.fiverrUrl ? "Fiverr" : "", s.websiteUrl ? "Site" : ""].filter(Boolean).join(", ") || "Form"}</td><td style="display:flex;gap:6px;"><button class="btn btn-ghost btn-sm" data-edit-srv="${esc(s.id)}">Edit</button><button class="btn btn-danger btn-sm" data-del="services:${s.id}">Delete</button></td></tr>`).join("")
+          }</table></div>`;
         bindDropzone("dzSrv", "asImgFile", "lblSrv", (f) => { pendImg = f; });
         document.getElementById("asGalFiles")?.addEventListener("change", (e) => {
           pendGallery = Array.from(e.target.files || []);
@@ -424,13 +585,19 @@
             pulse(btn, "error", "Failed");
           }
         };
+        box.querySelectorAll("[data-edit-srv]").forEach((btn) => {
+          btn.onclick = () => {
+            const item = d.services.find((x) => String(x.id) === String(btn.dataset.editSrv));
+            if (item) openEditModal("services", item, "services");
+          };
+        });
         bindRowDeletes("services");
       } else if (mod === "projects") {
         let pendImg = null, pendVid = null, pendGallery = [];
         box.innerHTML = `
           <div class="panel" style="margin-bottom:18px;"><h3>Add Project (Optional fields supported)</h3><form id="fAdmPrj" class="form-stack" style="margin-top:12px;">
             <div class="grid-3"><label>Title <input id="apTitle" required /></label><label>Category <select id="apCat">${(d.categories.projects || []).map((c) => `<option>${esc(c)}</option>`).join("")}</select></label><label>Budget Range (optional) <input id="apBudget" placeholder="e.g. $300 - $900" /></label></div>
-            <div class="grid-2"><label>Fiverr Gig URL (optional) <input id="apFiv" type="url" placeholder="https://www.fiverr.com/..." /></label><label>Cover Image URL (optional) <input id="apImg" /></label></div>
+            <div class="grid-3"><label>Fiverr Gig URL (optional) <input id="apFiv" type="url" placeholder="https://www.fiverr.com/..." /></label><label>Website URL (optional) <input id="apWeb" type="url" placeholder="https://..." /></label><label>Cover Image URL (optional) <input id="apImg" /></label></div>
             <div class="grid-2"><div class="dropzone" id="dzPrj">Cover image <small id="lblPrj">optional</small><input type="file" id="apImgFile" accept="image/*" style="margin-top:6px;" /></div><div class="dropzone" id="dzPrjGal">Gallery images <small id="lblPrjGal">multiple allowed</small><input type="file" id="apGalFiles" accept="image/*" multiple style="margin-top:6px;" /></div></div>
             <div class="grid-2">
               <label>Video URL (optional) <input id="apVid" placeholder="https://... or upload below" /></label>
@@ -441,7 +608,9 @@
             <div class="grid-2"><label>Problem (optional) <input id="apProb" /></label><label>Solution (optional) <input id="apSol" /></label></div>
             <button class="btn btn-primary" id="btnSavePrj" type="submit">Publish Project</button>
           </form><p class="status-msg" id="stPrj"></p></div>
-          <div class="panel table-wrap"><table><tr><th>Title</th><th>Category</th><th>Budget</th><th>Fiverr</th><th>Action</th></tr>${d.projects.map((p) => `<tr><td>${esc(p.title)}</td><td>${esc(p.category)}</td><td>${esc(p.budget || "-")}</td><td>${p.fiverrUrl ? "Yes" : "Form"}</td><td><button class="btn btn-danger btn-sm" data-del="projects:${p.id}">Delete</button></td></tr>`).join("")}</table></div>`;
+          <div class="panel table-wrap"><table><tr><th>Title</th><th>Category</th><th>Budget</th><th>Links</th><th>Actions</th></tr>${
+            d.projects.map((p) => `<tr><td>${esc(p.title)}</td><td>${esc(p.category)}</td><td>${esc(p.budget || "-")}</td><td>${[p.fiverrUrl ? "Fiverr" : "", p.websiteUrl ? "Site" : ""].filter(Boolean).join(", ") || "Form"}</td><td style="display:flex;gap:6px;"><button class="btn btn-ghost btn-sm" data-edit-prj="${esc(p.id)}">Edit</button><button class="btn btn-danger btn-sm" data-del="projects:${p.id}">Delete</button></td></tr>`).join("")
+          }</table></div>`;
         bindDropzone("dzPrj", "apImgFile", "lblPrj", (f) => { pendImg = f; });
         bindDropzone("dzPrjVid", "apVidFile", "lblPrjVid", (f) => { pendVid = f; });
         document.getElementById("apGalFiles")?.addEventListener("change", (e) => {
@@ -468,6 +637,7 @@
               category: apCat.value,
               budget: apBudget.value.trim(),
               fiverr_url: apFiv.value.trim(),
+              website_url: apWeb.value.trim(),
               image_url,
               video_url,
               gallery,
@@ -486,18 +656,27 @@
             pulse(btn, "error", "Failed");
           }
         };
+        box.querySelectorAll("[data-edit-prj]").forEach((btn) => {
+          btn.onclick = () => {
+            const item = d.projects.find((x) => String(x.id) === String(btn.dataset.editPrj));
+            if (item) openEditModal("projects", item, "projects");
+          };
+        });
         bindRowDeletes("projects");
       } else if (mod === "downloads") {
         let pendImg = null, pendFile = null;
         box.innerHTML = `
           <div class="panel" style="margin-bottom:18px;"><h3>Add Lab Download</h3><form id="fAdmDl" class="form-stack" style="margin-top:12px;">
             <div class="grid-3"><label>Title <input id="adTitle" required /></label><label>Category <select id="adCat">${(d.categories.downloads || []).map((c) => `<option>${esc(c)}</option>`).join("")}</select></label><label>Version <input id="adVer" value="1.0" /></label></div>
-            <div class="grid-2"><label>Thumb URL <input id="adImg" /></label><div class="dropzone" id="dzDlImg">Drag &amp; drop thumb <small id="lblDlImg">uploads to media</small><input type="file" id="adImgFile" accept="image/*" style="margin-top:6px;" /></div></div>
-            <div class="grid-2"><label>External URL <input id="adUrl" type="url" /></label><div class="dropzone" id="dzDlFile">Drag &amp; drop file <small id="lblDlFile">uploads to downloads</small><input type="file" id="adFile" style="margin-top:6px;" /></div></div>
+            <div class="grid-2"><label>Thumb URL <input id="adImg" /></label><label>Website URL (optional) <input id="adWeb" type="url" placeholder="https://..." /></label></div>
+            <div class="grid-2"><div class="dropzone" id="dzDlImg">Drag &amp; drop thumb <small id="lblDlImg">uploads to media</small><input type="file" id="adImgFile" accept="image/*" style="margin-top:6px;" /></div><div class="dropzone" id="dzDlFile">Drag &amp; drop file <small id="lblDlFile">uploads to downloads</small><input type="file" id="adFile" style="margin-top:6px;" /></div></div>
+            <label>External URL <input id="adUrl" type="url" /></label>
             <label>Description <textarea id="adDesc" rows="2"></textarea></label>
             <button class="btn btn-primary" id="btnSaveDl" type="submit">Publish Download</button>
           </form><p class="status-msg" id="stDl"></p></div>
-          <div class="panel table-wrap"><table><tr><th>Title</th><th>Category</th><th>Action</th></tr>${d.downloads.map((dl) => `<tr><td>${esc(dl.title)}</td><td>${esc(dl.category)}</td><td><button class="btn btn-danger btn-sm" data-del="downloads:${dl.id}">Delete</button></td></tr>`).join("")}</table></div>`;
+          <div class="panel table-wrap"><table><tr><th>Title</th><th>Category</th><th>Actions</th></tr>${
+            d.downloads.map((dl) => `<tr><td>${esc(dl.title)}</td><td>${esc(dl.category)}</td><td style="display:flex;gap:6px;"><button class="btn btn-ghost btn-sm" data-edit-dl="${esc(dl.id)}">Edit</button><button class="btn btn-danger btn-sm" data-del="downloads:${dl.id}">Delete</button></td></tr>`).join("")
+          }</table></div>`;
         bindDropzone("dzDlImg", "adImgFile", "lblDlImg", (f) => { pendImg = f; });
         bindDropzone("dzDlFile", "adFile", "lblDlFile", (f) => { pendFile = f; });
         document.getElementById("fAdmDl").onsubmit = async (e) => {
@@ -515,7 +694,7 @@
               file_path = up.path;
               file_name = pendFile.name;
             }
-            const { error } = await client.from("downloads").insert({ title: adTitle.value.trim(), category: adCat.value, version: adVer.value.trim(), image_url, external_url, file_path, file_name, description: adDesc.value.trim() });
+            const { error } = await client.from("downloads").insert({ title: adTitle.value.trim(), category: adCat.value, version: adVer.value.trim(), image_url, website_url: adWeb.value.trim(), external_url, file_path, file_name, description: adDesc.value.trim() });
             if (error) throw error;
             await window.ATL_DB.writeLog("Added Download");
             await window.ATL_APP.refreshAll();
@@ -526,6 +705,12 @@
             pulse(btn, "error", "Failed");
           }
         };
+        box.querySelectorAll("[data-edit-dl]").forEach((btn) => {
+          btn.onclick = () => {
+            const item = d.downloads.find((x) => String(x.id) === String(btn.dataset.editDl));
+            if (item) openEditModal("downloads", item, "downloads");
+          };
+        });
         bindRowDeletes("downloads");
       } else if (mod === "reviews") {
         const { data: revRows, error: revErr } = await client.from("reviews").select("*").order("created_at", { ascending: false });
@@ -587,9 +772,29 @@
         bindRowDeletes("faq");
       } else if (mod === "messages") {
         const { data: leads = [] } = await client.from("leads").select("*").order("created_at", { ascending: false });
-        box.innerHTML = `<div class="panel table-wrap"><h3>Leads &amp; Inbox</h3><table style="margin-top:12px;"><tr><th>Name</th><th>Email</th><th>Service</th><th>Budget</th><th>Message</th><th>Action</th></tr>${
-          leads.map((l) => `<tr><td>${esc(l.name)}</td><td>${esc(l.email)}</td><td>${esc(l.service || "")}</td><td>${esc(l.budget || "-")}</td><td>${esc(l.message || "")}</td><td><button class="btn btn-danger btn-sm" data-del="leads:${l.id}">Delete</button></td></tr>`).join("") || `<tr><td colspan="6">No leads yet.</td></tr>`
-        }</table></div>`;
+        box.innerHTML = `<div class="panel table-wrap">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+            <h3>Leads &amp; Inbox (Sheet-Ready)</h3>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnExportLeads"><i class="fa-solid fa-file-csv"></i> Export CSV</button>
+          </div>
+          <table><tr><th>Name</th><th>Email</th><th>Country</th><th>Service</th><th>Budget</th><th>Message</th><th>Action</th></tr>${
+            leads.map((l) => `<tr><td>${esc(l.name)}</td><td>${esc(l.email)}</td><td>${esc(l.country || "-")}</td><td>${esc(l.service || "")}</td><td>${esc(l.budget || "-")}</td><td>${esc(l.message || "")}</td><td><button class="btn btn-danger btn-sm" data-del="leads:${l.id}">Delete</button></td></tr>`).join("") || `<tr><td colspan="7">No leads yet.</td></tr>`
+          }</table></div>`;
+        document.getElementById("btnExportLeads")?.addEventListener("click", () => {
+          downloadCSV(
+            "asad-techlab-leads.csv",
+            leads.map((l) => ({
+              created_at: l.created_at || "",
+              name: l.name || "",
+              email: l.email || "",
+              country: l.country || "",
+              phone: l.phone || "",
+              service: l.service || "",
+              budget: l.budget || "",
+              message: l.message || ""
+            }))
+          );
+        });
         bindRowDeletes("messages");
       } else if (mod === "automation") {
         const au = d.automation || {};
@@ -631,8 +836,14 @@
         const keys = Object.keys(s);
         const fabItems = Array.isArray(d.fabItems) ? [...d.fabItems] : [];
         box.innerHTML = `
-          <div class="panel" style="margin-bottom:18px;"><h3>Socials &amp; Platforms</h3><form id="fAdmSoc" class="form-stack" style="margin-top:12px;">
-            ${keys.map((k) => `<div class="toggle-row" style="flex-wrap:wrap;"><strong>${esc(s[k].label || k)}</strong><input data-soc-url="${esc(k)}" value="${esc(s[k].url || "")}" style="flex:1;min-width:200px;" /><input type="checkbox" data-soc-en="${esc(k)}" ${s[k].enabled ? "checked" : ""} /></div>`).join("")}
+          <div class="panel" style="margin-bottom:18px;"><h3>Socials &amp; Platforms (Full Icon &amp; Link Control)</h3><form id="fAdmSoc" class="form-stack" style="margin-top:12px;">
+            ${keys.map((k) => `
+              <div class="toggle-row" style="flex-wrap:wrap;gap:8px;">
+                <strong style="min-width:90px;">${esc(s[k].label || k)}</strong>
+                <input data-soc-icon="${esc(k)}" value="${esc(s[k].icon || "")}" placeholder="fa-solid fa-..." style="width:170px;" />
+                <input data-soc-url="${esc(k)}" value="${esc(s[k].url || "")}" style="flex:1;min-width:190px;" />
+                <input type="checkbox" data-soc-en="${esc(k)}" ${s[k].enabled ? "checked" : ""} />
+              </div>`).join("")}
             <button class="btn btn-primary" type="submit">Save Socials</button>
           </form><p class="status-msg" id="stSoc"></p></div>
 
@@ -658,7 +869,12 @@
           e.preventDefault();
           const next = { ...s };
           keys.forEach((k) => {
-            next[k] = { ...next[k], url: box.querySelector(`[data-soc-url="${k}"]`).value.trim(), enabled: box.querySelector(`[data-soc-en="${k}"]`).checked };
+            next[k] = {
+              ...next[k],
+              icon: box.querySelector(`[data-soc-icon="${k}"]`).value.trim() || next[k].icon,
+              url: box.querySelector(`[data-soc-url="${k}"]`).value.trim(),
+              enabled: box.querySelector(`[data-soc-en="${k}"]`).checked
+            };
           });
           await window.ATL_DB.saveSettingsPatch({ socials: next }, "Updated social channels");
           await window.ATL_APP.refreshAll();

@@ -12,7 +12,8 @@
     activeSrvCat: "All",
     activePrjCat: "All",
     activeDlCat: "All",
-    activeReviewFilter: "all"
+    activeReviewFilter: "all",
+    inquiryContext: { sourceType: "general", sourceTitle: "", sourceUrl: "" }
   };
 
   function notify(msg, type = "ok") {
@@ -62,6 +63,8 @@
       type: eventType,
       label: String(label || ""),
       path: location.hash || "#home",
+      referrer: document.referrer || "direct",
+      userAgent: navigator.userAgent || "",
       ts: new Date().toISOString(),
       ...meta
     };
@@ -72,7 +75,7 @@
       const key = "atl_local_analytics_v1";
       const existing = JSON.parse(localStorage.getItem(key) || "[]");
       existing.push(payload);
-      localStorage.setItem(key, JSON.stringify(existing.slice(-600)));
+      localStorage.setItem(key, JSON.stringify(existing.slice(-800)));
     } catch {}
   }
 
@@ -135,6 +138,61 @@
     document.querySelectorAll(".view.active .reveal").forEach((el) => io.observe(el));
   }
 
+  function updateSheetPreview() {
+    const grid = document.getElementById("cfSheetGrid");
+    const ts = document.getElementById("cfSheetTimestamp");
+    if (!grid) return;
+
+    const srvSel = document.getElementById("cfService");
+    const customInp = document.getElementById("cfCustomSrv");
+    const chosenService =
+      srvSel?.value === "__custom__" ? (customInp?.value.trim() || "Custom Service") : (srvSel?.value || "General");
+
+    const rows = [
+      ["Source Type", state.inquiryContext.sourceType || "general"],
+      ["Reference Item", state.inquiryContext.sourceTitle || chosenService],
+      ["Name", document.getElementById("cfName")?.value.trim() || "-"],
+      ["Email", document.getElementById("cfEmail")?.value.trim() || "-"],
+      ["Country / Phone", `${document.getElementById("cfCountry")?.value.trim() || "-"} / ${document.getElementById("cfPhone")?.value.trim() || "-"}`],
+      ["Budget", document.getElementById("cfBudget")?.value.trim() || "Flexible"]
+    ];
+
+    grid.innerHTML = rows
+      .map(([k, v]) => `<div class="sheet-preview-cell"><span>${esc(k)}</span><strong>${esc(v)}</strong></div>`)
+      .join("");
+    if (ts) ts.textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  }
+
+  function renderInquiryContextBanner() {
+    const banner = document.getElementById("cfContextBanner");
+    if (!banner) return;
+    const { sourceType, sourceTitle, sourceUrl } = state.inquiryContext || {};
+    if (!sourceTitle) {
+      banner.classList.add("hidden");
+      banner.innerHTML = "";
+      return;
+    }
+    banner.classList.remove("hidden");
+    banner.innerHTML = `
+      <div>
+        <strong>Pre-filled from ${esc(sourceType)}:</strong> ${esc(sourceTitle)}
+        ${sourceUrl ? `<div style="font-size:0.78rem;color:var(--muted);">${esc(sourceUrl)}</div>` : ""}
+      </div>
+      <button type="button" class="btn btn-ghost btn-sm" id="cfClearContextBtn">Clear</button>
+    `;
+    document.getElementById("cfClearContextBtn")?.addEventListener("click", () => {
+      state.inquiryContext = { sourceType: "general", sourceTitle: "", sourceUrl: "" };
+      const st = document.getElementById("cfSourceType");
+      const sti = document.getElementById("cfSourceTitle");
+      const su = document.getElementById("cfSourceUrl");
+      if (st) st.value = "general";
+      if (sti) sti.value = "";
+      if (su) su.value = "";
+      renderInquiryContextBanner();
+      updateSheetPreview();
+    });
+  }
+
   function showView(name) {
     if (name === "admin" && !state.adminUser) {
       document.getElementById("loginModal").classList.add("open");
@@ -149,6 +207,10 @@
     window.scrollTo({ top: 0, behavior: "smooth" });
     history.replaceState(null, "", `#${name}`);
     trackEvent("page_view", name);
+    if (name === "contact") {
+      renderInquiryContextBanner();
+      updateSheetPreview();
+    }
     if (name === "admin" && window.ATL_ADMIN) window.ATL_ADMIN.render();
     observeReveals();
   }
@@ -170,52 +232,65 @@
     box.querySelectorAll(".chip").forEach((b) => (b.onclick = () => onSel(b.dataset.v)));
   }
 
-  function serviceButtonsHTML(s) {
-    const btns = [];
-    if (state.data.socials.fiverr?.enabled && s.fiverrUrl) {
-      btns.push(`<a href="${esc(s.fiverrUrl)}" target="_blank" rel="noopener" class="btn btn-primary btn-sm" style="flex:1;" data-stop-card="1">Fiverr <i class="fa-solid fa-arrow-up-right-from-square"></i></a>`);
-    }
-    if (state.data.socials.upwork?.enabled && s.upworkUrl) {
-      btns.push(`<a href="${esc(s.upworkUrl)}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm" style="flex:1;" data-stop-card="1">Upwork <i class="fa-solid fa-arrow-up-right-from-square"></i></a>`);
-    }
-    if (s.websiteUrl) {
-      btns.push(`<a href="${esc(s.websiteUrl)}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm" data-stop-card="1" title="Visit Website"><i class="fa-solid fa-globe"></i></a>`);
-    }
-    if (!btns.length) {
-      btns.push(`<button type="button" class="btn btn-primary btn-sm full" data-open-service="${esc(s.id)}">Details &amp; Inquiry</button>`);
-    }
-    return `<div class="card-actions">${btns.join("")}</div>`;
-  }
+  function prefillContactFromItem(item, sourceType = "service") {
+    state.inquiryContext = {
+      sourceType,
+      sourceTitle: item.title || "",
+      sourceUrl: item.websiteUrl || item.fiverrUrl || item.url || ""
+    };
+    const st = document.getElementById("cfSourceType");
+    const sti = document.getElementById("cfSourceTitle");
+    const su = document.getElementById("cfSourceUrl");
+    if (st) st.value = sourceType;
+    if (sti) sti.value = item.title || "";
+    if (su) su.value = state.inquiryContext.sourceUrl;
 
-  function prefillContactFromProject(p) {
     showView("contact");
     setTimeout(() => {
       const srvSel = document.getElementById("cfService");
-      const customWrap = document.getElementById("cfCustomSrvWrap");
       const customInp = document.getElementById("cfCustomSrv");
       const budgetInp = document.getElementById("cfBudget");
       const msgInp = document.getElementById("cfMsg");
+      const budgetVal = item.budget || item.price || "";
 
       if (srvSel) {
-        const match = Array.from(srvSel.options).find((o) => o.value === p.title || o.value === p.category);
+        const match = Array.from(srvSel.options).find((o) => o.value === item.title || o.value === item.category);
         if (match) {
           srvSel.value = match.value;
           toggleCustomServiceField();
         } else {
           srvSel.value = "__custom__";
           toggleCustomServiceField();
-          if (customInp) customInp.value = `Project: ${p.title}`;
+          if (customInp) customInp.value = `${sourceType === "project" ? "Project" : "Service"}: ${item.title}`;
         }
       }
-      if (budgetInp && p.budget) budgetInp.value = p.budget;
-      if (msgInp && !msgInp.value.trim()) {
-        msgInp.value = `Hi Asad, I am interested in a project similar to "${p.title}" (${p.category || "Automation"})${p.budget ? ` — Budget: ${p.budget}` : ""}.`;
+      if (budgetInp && budgetVal) budgetInp.value = budgetVal;
+      if (msgInp) {
+        msgInp.value = `Hi Asad, I would like to request a build similar to "${item.title}" (${item.category || "Automation"})${budgetVal ? ` — Budget: ${budgetVal}` : ""}.`;
       }
-      if (customWrap && !customWrap.classList.contains("hidden") && customInp && !customInp.value) {
-        customInp.value = p.title;
-      }
-      notify(`Project "${p.title}" loaded into inquiry form`, "ok");
+      renderInquiryContextBanner();
+      updateSheetPreview();
+      notify(`"${item.title}" loaded into inquiry form`, "ok");
     }, 80);
+  }
+
+  function serviceButtonsHTML(s) {
+    const btns = [
+      `<button type="button" class="btn btn-ghost btn-sm" data-open-service="${esc(s.id)}"><i class="fa-regular fa-eye"></i> Check Details</button>`
+    ];
+    if (state.data.socials.fiverr?.enabled && s.fiverrUrl) {
+      btns.push(`<a href="${esc(s.fiverrUrl)}" target="_blank" rel="noopener" class="btn btn-primary btn-sm" data-stop-card="1">Fiverr <i class="fa-solid fa-arrow-up-right-from-square"></i></a>`);
+    }
+    if (s.websiteUrl) {
+      btns.push(`<a href="${esc(s.websiteUrl)}" target="_blank" rel="noopener" class="btn btn-visit btn-sm" data-stop-card="1"><i class="fa-solid fa-globe"></i> Visit Site</a>`);
+    }
+    if (!(state.data.socials.fiverr?.enabled && s.fiverrUrl)) {
+      btns.push(`<button type="button" class="btn btn-build btn-sm" data-service-build="${esc(s.id)}"><i class="fa-solid fa-hammer"></i> Request Build</button>`);
+    }
+    if (state.data.socials.upwork?.enabled && s.upworkUrl) {
+      btns.push(`<a href="${esc(s.upworkUrl)}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm" data-stop-card="1">Upwork</a>`);
+    }
+    return `<div class="card-actions">${btns.join("")}</div>`;
   }
 
   function toggleCustomServiceField() {
@@ -360,13 +435,13 @@
     if (state.data.socials.fiverr?.enabled && s.fiverrUrl) {
       actions.push(`<a href="${esc(s.fiverrUrl)}" target="_blank" rel="noopener" class="btn btn-primary">Order on Fiverr <i class="fa-solid fa-arrow-up-right-from-square"></i></a>`);
     }
+    if (s.websiteUrl) {
+      actions.push(`<a href="${esc(s.websiteUrl)}" target="_blank" rel="noopener" class="btn btn-visit"><i class="fa-solid fa-globe"></i> Visit Site</a>`);
+    }
     if (state.data.socials.upwork?.enabled && s.upworkUrl) {
       actions.push(`<a href="${esc(s.upworkUrl)}" target="_blank" rel="noopener" class="btn btn-ghost">Upwork <i class="fa-solid fa-arrow-up-right-from-square"></i></a>`);
     }
-    if (s.websiteUrl) {
-      actions.push(`<a href="${esc(s.websiteUrl)}" target="_blank" rel="noopener" class="btn btn-ghost"><i class="fa-solid fa-globe"></i> Visit Website</a>`);
-    }
-    actions.push(`<button type="button" class="btn btn-ghost" id="srvModalInquiryBtn">Request Custom Scope</button>`);
+    actions.push(`<button type="button" class="btn btn-build" id="srvModalInquiryBtn"><i class="fa-solid fa-hammer"></i> Request Build</button>`);
 
     document.getElementById("detailModalBody").innerHTML = `
       <div class="meta-row">
@@ -380,7 +455,7 @@
     if (media.length) bindGalleryCarousel("srvGalleryBox", media);
     document.getElementById("srvModalInquiryBtn")?.addEventListener("click", () => {
       document.getElementById("detailModal").classList.remove("open");
-      prefillContactFromProject({ title: s.title, category: s.category, budget: s.price || "" });
+      prefillContactFromItem(s, "service");
     });
     document.getElementById("detailModal").classList.add("open");
   }
@@ -394,6 +469,14 @@
       ? `<div class="gallery-box" id="dlGalleryBox"></div><div class="gallery-dots" id="dlGalleryBoxDots"></div>`
       : "";
     const href = dl.url ? `href="${esc(dl.url)}" target="_blank" rel="noopener"` : `href="#downloads"`;
+    const btns = [
+      `<a ${href} class="btn btn-primary">Download ${dl.fileName ? esc(dl.fileName) : ""} <i class="fa-solid fa-download"></i></a>`
+    ];
+    if (dl.websiteUrl) {
+      btns.push(`<a href="${esc(dl.websiteUrl)}" target="_blank" rel="noopener" class="btn btn-visit"><i class="fa-solid fa-globe"></i> Visit Site</a>`);
+    }
+    btns.push(`<button type="button" class="btn btn-ghost" id="dlModalReviewsBtn"><i class="fa-regular fa-star"></i> Reviews</button>`);
+
     document.getElementById("detailModalBody").innerHTML = `
       <div class="meta-row">
         <span class="pill">${esc(dl.category || "Resource")}</span>
@@ -402,10 +485,7 @@
       <h2 style="margin:10px 0 12px;">${esc(dl.title)}</h2>
       ${galleryHtml}
       <div class="panel" style="padding:14px;margin-bottom:16px;">${esc(dl.desc || "Lab resource and automation kit.")}</div>
-      <div class="card-actions">
-        <a ${href} class="btn btn-primary">Download ${dl.fileName ? esc(dl.fileName) : ""} <i class="fa-solid fa-download"></i></a>
-        <button type="button" class="btn btn-ghost" id="dlModalReviewsBtn"><i class="fa-regular fa-star"></i> Reviews</button>
-      </div>`;
+      <div class="card-actions">${btns.join("")}</div>`;
     if (media.length) bindGalleryCarousel("dlGalleryBox", media);
     document.getElementById("dlModalReviewsBtn")?.addEventListener("click", () => openDownloadReviews(dl.id));
     document.getElementById("detailModal").classList.add("open");
@@ -541,9 +621,16 @@
     const prjCard = (p) => {
       const mediaCount = getMediaList(p).length;
       const hasFiverr = Boolean(state.data.socials.fiverr?.enabled && p.fiverrUrl);
-      const actionBtn = hasFiverr
-        ? `<a href="${esc(p.fiverrUrl)}" target="_blank" rel="noopener" class="btn btn-primary btn-sm full" data-stop-card="1">Order on Fiverr <i class="fa-solid fa-arrow-up-right-from-square"></i></a>`
-        : `<button type="button" class="btn btn-ghost btn-sm full" data-project-order="${esc(p.id)}">${p.videoUrl ? "Watch Demo &amp; Inquire" : "Order / Inquire"}</button>`;
+      const btns = [
+        `<button type="button" class="btn btn-ghost btn-sm" data-open-project="${esc(p.id)}"><i class="fa-regular fa-eye"></i> Check Details</button>`
+      ];
+      if (hasFiverr) {
+        btns.push(`<a href="${esc(p.fiverrUrl)}" target="_blank" rel="noopener" class="btn btn-primary btn-sm" data-stop-card="1">Fiverr <i class="fa-solid fa-arrow-up-right-from-square"></i></a>`);
+      }
+      if (p.websiteUrl) {
+        btns.push(`<a href="${esc(p.websiteUrl)}" target="_blank" rel="noopener" class="btn btn-visit btn-sm" data-stop-card="1"><i class="fa-solid fa-globe"></i> Visit Site</a>`);
+      }
+      btns.push(`<button type="button" class="btn btn-build btn-sm" data-project-order="${esc(p.id)}"><i class="fa-solid fa-hammer"></i> Request Build</button>`);
       return `
         <article class="card card-compact card-clickable reveal" data-open-project="${esc(p.id)}">
           ${p.image ? `<div class="thumb-wrap"><img src="${esc(p.image)}" alt="${esc(p.title)}" class="card-thumb" />${mediaCount > 1 ? `<span class="media-count-badge"><i class="fa-regular fa-images"></i> ${mediaCount}</span>` : p.videoUrl ? `<span class="media-count-badge"><i class="fa-solid fa-play"></i> Video</span>` : ""}</div>` : ""}
@@ -553,7 +640,7 @@
           </div>
           <h3>${esc(p.title)}</h3>
           <p class="card-summary">${esc(p.desc || "")}</p>
-          ${actionBtn}
+          <div class="card-actions">${btns.join("")}</div>
         </article>`;
     };
     document.getElementById("homeProjectsGrid").innerHTML = d.projects.slice(0, 3).map(prjCard).join("");
@@ -577,7 +664,8 @@
               <h3>${esc(dl.title)}</h3>
               <p class="card-summary">${esc(dl.desc || "")}</p>
               <div class="card-actions">
-                <a ${href} class="btn btn-primary btn-sm" style="flex:1;" data-stop-card="1">Download ${dl.fileName ? esc(dl.fileName) : ""} <i class="fa-solid fa-download"></i></a>
+                <a ${href} class="btn btn-primary btn-sm" data-stop-card="1">Download ${dl.fileName ? esc(dl.fileName) : ""} <i class="fa-solid fa-download"></i></a>
+                ${dl.websiteUrl ? `<a href="${esc(dl.websiteUrl)}" target="_blank" rel="noopener" class="btn btn-visit btn-sm" data-stop-card="1"><i class="fa-solid fa-globe"></i> Visit Site</a>` : ""}
                 ${reviewsOn ? `<button type="button" class="btn btn-ghost btn-sm" data-open-dl-reviews="${esc(dl.id)}"><i class="fa-regular fa-star"></i> (${count})</button>` : ""}
               </div>
             </article>`;
@@ -616,6 +704,8 @@
     ];
     document.getElementById("cfService").innerHTML = opts.join("");
     toggleCustomServiceField();
+    renderInquiryContextBanner();
+    updateSheetPreview();
 
     const channels = [
       ...Object.entries(d.socials || {})
@@ -652,7 +742,6 @@
       }
     });
 
-    // Admin-configured extra FAB items (optional)
     if (Array.isArray(d.fabItems) && d.fabItems.length) {
       d.fabItems
         .filter((item) => item && item.enabled !== false && item.label && item.url)
@@ -682,6 +771,13 @@
         openServiceModal(el.dataset.openService);
       };
     });
+    document.querySelectorAll("[data-service-build]").forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const s = d.services.find((x) => String(x.id) === String(btn.dataset.serviceBuild));
+        if (s) prefillContactFromItem(s, "service");
+      };
+    });
     document.querySelectorAll("[data-open-project]").forEach((el) => {
       el.onclick = (e) => {
         if (e.target.closest("[data-stop-card]")) return;
@@ -693,12 +789,7 @@
       btn.onclick = (e) => {
         e.stopPropagation();
         const p = d.projects.find((x) => String(x.id) === String(btn.dataset.projectOrder));
-        if (!p) return;
-        if (d.socials.fiverr?.enabled && p.fiverrUrl) {
-          window.open(p.fiverrUrl, "_blank", "noopener");
-        } else {
-          prefillContactFromProject(p);
-        }
+        if (p) prefillContactFromItem(p, "project");
       };
     });
     document.querySelectorAll("[data-open-download]").forEach((el) => {
@@ -737,9 +828,14 @@
       ? `<div class="gallery-box" id="prjGalleryBox"></div><div class="gallery-dots" id="prjGalleryBoxDots"></div>`
       : "";
     const hasFiverr = Boolean(state.data.socials.fiverr?.enabled && p.fiverrUrl);
-    const primaryCta = hasFiverr
-      ? `<a href="${esc(p.fiverrUrl)}" target="_blank" rel="noopener" class="btn btn-primary">Order on Fiverr <i class="fa-solid fa-arrow-up-right-from-square"></i></a>`
-      : `<button type="button" class="btn btn-primary" id="modalReqBtn">Request Similar System</button>`;
+    const actions = [];
+    if (hasFiverr) {
+      actions.push(`<a href="${esc(p.fiverrUrl)}" target="_blank" rel="noopener" class="btn btn-primary">Order on Fiverr <i class="fa-solid fa-arrow-up-right-from-square"></i></a>`);
+    }
+    if (p.websiteUrl) {
+      actions.push(`<a href="${esc(p.websiteUrl)}" target="_blank" rel="noopener" class="btn btn-visit"><i class="fa-solid fa-globe"></i> Visit Site</a>`);
+    }
+    actions.push(`<button type="button" class="btn btn-build" id="modalReqBtn"><i class="fa-solid fa-hammer"></i> Request Build</button>`);
 
     document.getElementById("detailModalBody").innerHTML = `
       <div class="meta-row">
@@ -753,14 +849,11 @@
         ${p.problem ? `<div class="panel" style="padding:14px;"><strong>Problem:</strong> ${esc(p.problem)}</div>` : ""}
         ${p.solution ? `<div class="panel" style="padding:14px;"><strong>Solution:</strong> ${esc(p.solution)}</div>` : ""}
       </div>
-      <div class="card-actions">
-        ${primaryCta}
-        ${hasFiverr ? `<button type="button" class="btn btn-ghost" id="modalReqBtn">Fill Inquiry Form</button>` : ""}
-      </div>`;
+      <div class="card-actions">${actions.join("")}</div>`;
     if (media.length) bindGalleryCarousel("prjGalleryBox", media);
     document.getElementById("modalReqBtn")?.addEventListener("click", () => {
       document.getElementById("detailModal").classList.remove("open");
-      prefillContactFromProject(p);
+      prefillContactFromItem(p, "project");
     });
     document.getElementById("detailModal").classList.add("open");
   }
@@ -781,7 +874,13 @@
     trackEvent("session_start", document.referrer || "direct");
     window.ATL_INTRO.maybeShowIntro(state.data, false);
 
-    document.getElementById("cfService").addEventListener("change", toggleCustomServiceField);
+    ["cfName", "cfEmail", "cfCountry", "cfPhone", "cfBudget", "cfCustomSrv"].forEach((id) => {
+      document.getElementById(id)?.addEventListener("input", updateSheetPreview);
+    });
+    document.getElementById("cfService").addEventListener("change", () => {
+      toggleCustomServiceField();
+      updateSheetPreview();
+    });
     document.getElementById("rvTargetType")?.addEventListener("change", toggleReviewDownloadField);
 
     const picker = document.getElementById("rvStarPicker");
@@ -830,8 +929,7 @@
     document.getElementById("fabBtn").onclick = () => toggleFab();
 
     const closeDetail = () => {
-      const vid = document.getElementById("prjModalVideo");
-      if (vid) vid.pause();
+      document.querySelectorAll("#detailModalBody video").forEach((v) => v.pause());
       document.getElementById("detailModal")?.classList.remove("open");
     };
     document.getElementById("closeDetailModal")?.addEventListener("click", closeDetail);
@@ -892,7 +990,10 @@
         phone: cfPhone.value.trim(),
         service: chosenService,
         budget: cfBudget.value.trim(),
-        msg: cfMsg.value.trim()
+        msg: cfMsg.value.trim(),
+        source_type: document.getElementById("cfSourceType")?.value || state.inquiryContext.sourceType || "general",
+        source_title: document.getElementById("cfSourceTitle")?.value || state.inquiryContext.sourceTitle || chosenService,
+        source_url: document.getElementById("cfSourceUrl")?.value || state.inquiryContext.sourceUrl || ""
       };
       const deliveryMode = state.data.automation?.leadDelivery || "inbox";
       pulseButton(btn, "saving", "Sending...");
@@ -914,11 +1015,14 @@
         if (state.data.automation.openMailDraft || deliveryMode === "email_only" || deliveryMode === "both") {
           window.location.href = mailHref(
             `Lead: ${rec.name} (${rec.service})`,
-            `Name: ${rec.name}\nEmail: ${rec.email}\nCountry: ${rec.country}\nPhone: ${rec.phone || "N/A"}\nService: ${rec.service}\nBudget: ${rec.budget || "N/A"}\n\n${rec.msg}`
+            `Name: ${rec.name}\nEmail: ${rec.email}\nCountry: ${rec.country}\nPhone: ${rec.phone || "N/A"}\nService: ${rec.service}\nBudget: ${rec.budget || "N/A"}\nSource: ${rec.source_type} - ${rec.source_title}\nURL: ${rec.source_url || "N/A"}\n\n${rec.msg}`
           );
         }
         e.target.reset();
+        state.inquiryContext = { sourceType: "general", sourceTitle: "", sourceUrl: "" };
+        renderInquiryContextBanner();
         toggleCustomServiceField();
+        updateSheetPreview();
       } catch (err) {
         statusEl.textContent = err.message || "Could not submit inquiry.";
         statusEl.classList.add("err");
