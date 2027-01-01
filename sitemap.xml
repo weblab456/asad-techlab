@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://asad-techlab.vercel.app/#home</loc></url>
-  <url><loc>https://asad-techlab.vercel.app/#services</loc></url>
-  <url><loc>https://asad-techlab.vercel.app/#projects</loc></url>
-  <url><loc>https://asad-techlab.vercel.app/#downloads</loc></url>
-  <url><loc>https://asad-techlab.vercel.app/#about</loc></url>
-  <url><loc>https://asad-techlab.vercel.app/#contact</loc></url>
+<urlset xmlns="https://www.sitemaps.org/schemas/sitemap.xml/0.9">
+  <url>
+    <loc>https://asad-techlab.vercel.app/</loc>
+    <lastmod>2027-01-01</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+  </url>
 </urlset>
