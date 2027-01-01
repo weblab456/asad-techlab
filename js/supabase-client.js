@@ -86,10 +86,15 @@
     logs: []
   };
 
+  function cloneState(obj) {
+    if (typeof structuredClone === "function") return structuredClone(obj);
+    return JSON.parse(JSON.stringify(obj));
+  }
+
   function mergeSettings(row) {
-    if (!row) return structuredClone(DEFAULT_STATE);
+    if (!row) return cloneState(DEFAULT_STATE);
     return {
-      ...structuredClone(DEFAULT_STATE),
+      ...cloneState(DEFAULT_STATE),
       backgrounds: { ...DEFAULT_STATE.backgrounds, ...(row.backgrounds || {}) },
       home: { ...DEFAULT_STATE.home, ...(row.home || {}) },
       about: { ...DEFAULT_STATE.about, ...(row.about || {}) },
@@ -117,7 +122,7 @@
   }
 
   async function loadPublicData() {
-    const state = structuredClone(DEFAULT_STATE);
+    const state = cloneState(DEFAULT_STATE);
     if (!client) return state;
 
     const [settingsRows, srvData, prjData, dlData, faqData, revData] = await Promise.all([
@@ -246,6 +251,9 @@
       cleanPatch.fab_items = cleanPatch.fabItems;
     }
     delete cleanPatch.fabItems;
+    if ("fab_items" in cleanPatch && !Array.isArray(cleanPatch.fab_items)) {
+      cleanPatch.fab_items = [];
+    }
     const payload = { id: "main", ...cleanPatch, updated_at: new Date().toISOString() };
     const { error } = await client.from("site_settings").upsert(payload, { onConflict: "id" });
     if (error) throw error;
