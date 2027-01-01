@@ -151,6 +151,7 @@
       problem: r.problem,
       solution: r.solution,
       budget: r.budget || "",
+      websiteUrl: r.website_url || "",
       fiverrUrl: r.fiverr_url || "",
       image: r.image_url,
       videoUrl: r.video_url,
@@ -162,6 +163,7 @@
       title: r.title,
       desc: r.description,
       version: r.version,
+      websiteUrl: r.website_url || "",
       image: r.image_url,
       url: r.external_url,
       filePath: r.file_path,
@@ -259,9 +261,18 @@
       phone: lead.phone,
       service: lead.service,
       budget: lead.budget,
+      source_type: lead.source_type || "general",
+      source_title: lead.source_title || "",
+      source_url: lead.source_url || "",
       message: lead.msg
     });
     if (error) throw error;
+  }
+
+  async function trackEvent() {
+    // Analytics currently stored client-side in app.js (localStorage).
+    // Hook for future Supabase analytics table insert if needed.
+    return true;
   }
 
   window.ATL_DB = {
@@ -276,6 +287,7 @@
     uploadToBucket,
     writeLog,
     saveSettingsPatch,
-    submitLead
+    submitLead,
+    trackEvent
   };
 })();

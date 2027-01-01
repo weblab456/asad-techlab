@@ -80,8 +80,14 @@
 
     enBtn.onclick = () => playLang("en", iv);
     urBtn.onclick = () => playLang("ur", iv);
-    document.getElementById("introSkipBtn").onclick = closeIntro;
-    document.getElementById("closeIntroModal").onclick = closeIntro;
+    document.getElementById("introSkipBtn")?.addEventListener("click", closeIntro);
+    document.getElementById("closeIntroModal")?.addEventListener("click", closeIntro);
+    modal.onclick = (e) => {
+      if (e.target === modal) closeIntro();
+    };
+    document.onkeydown = (e) => {
+      if (e.key === "Escape" && modal.classList.contains("open")) closeIntro();
+    };
 
     modal.classList.add("open");
   }
