@@ -57,6 +57,49 @@
     }
   }
 
+  function trackEvent(eventType, label = "", meta = {}) {
+    const payload = {
+      type: eventType,
+      label: String(label || ""),
+      path: location.hash || "#home",
+      ts: new Date().toISOString(),
+      ...meta
+    };
+    try {
+      if (typeof window.ATL_DB?.trackEvent === "function") {
+        window.ATL_DB.trackEvent(payload).catch(() => {});
+      }
+      const key = "atl_local_analytics_v1";
+      const existing = JSON.parse(localStorage.getItem(key) || "[]");
+      existing.push(payload);
+      localStorage.setItem(key, JSON.stringify(existing.slice(-600)));
+    } catch {}
+  }
+
+  function getMediaList(item = {}) {
+    const list = [];
+    if (Array.isArray(item.gallery)) {
+      item.gallery.forEach((g) => {
+        const url = typeof g === "string" ? g : g?.url;
+        if (url && !list.some((x) => x.url === url)) {
+          list.push({ type: g?.type === "video" ? "video" : "image", url });
+        }
+      });
+    }
+    if (item.image && !list.some((x) => x.url === item.image)) {
+      list.unshift({ type: "image", url: item.image });
+    }
+    if (item.videoUrl && !list.some((x) => x.url === item.videoUrl)) {
+      list.push({ type: "video", url: item.videoUrl });
+    }
+    return list;
+  }
+
+  function youtubeEmbedUrl(url = "") {
+    const m = String(url).match(/(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/)([A-Za-z0-9_-]+)/);
+    return m ? `https://www.youtube.com/embed/${m[1]}?autoplay=1&rel=0` : "";
+  }
+
   function normalizeWhatsApp(val = "", text = "Hello, I want to discuss a project.") {
     const clean = (val || "").trim();
     const q = `?text=${encodeURIComponent(text)}`;
@@ -105,6 +148,7 @@
     document.getElementById("mainNav").classList.remove("open");
     window.scrollTo({ top: 0, behavior: "smooth" });
     history.replaceState(null, "", `#${name}`);
+    trackEvent("page_view", name);
     if (name === "admin" && window.ATL_ADMIN) window.ATL_ADMIN.render();
     observeReveals();
   }
@@ -114,6 +158,7 @@
     if (!m) return;
     if (typeof forceOpen === "boolean") m.classList.toggle("hidden", !forceOpen);
     else m.classList.toggle("hidden");
+    if (!m.classList.contains("hidden")) trackEvent("fab_open", "message_launcher");
   }
 
   function renderChips(id, cats, active, onSel) {
@@ -128,15 +173,49 @@
   function serviceButtonsHTML(s) {
     const btns = [];
     if (state.data.socials.fiverr?.enabled && s.fiverrUrl) {
-      btns.push(`<a href="${esc(s.fiverrUrl)}" target="_blank" rel="noopener" class="btn btn-primary btn-sm" style="flex:1;">Fiverr <i class="fa-solid fa-arrow-up-right-from-square"></i></a>`);
+      btns.push(`<a href="${esc(s.fiverrUrl)}" target="_blank" rel="noopener" class="btn btn-primary btn-sm" style="flex:1;" data-stop-card="1">Fiverr <i class="fa-solid fa-arrow-up-right-from-square"></i></a>`);
     }
     if (state.data.socials.upwork?.enabled && s.upworkUrl) {
-      btns.push(`<a href="${esc(s.upworkUrl)}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm" style="flex:1;">Upwork <i class="fa-solid fa-arrow-up-right-from-square"></i></a>`);
+      btns.push(`<a href="${esc(s.upworkUrl)}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm" style="flex:1;" data-stop-card="1">Upwork <i class="fa-solid fa-arrow-up-right-from-square"></i></a>`);
+    }
+    if (s.websiteUrl) {
+      btns.push(`<a href="${esc(s.websiteUrl)}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm" data-stop-card="1" title="Visit Website"><i class="fa-solid fa-globe"></i></a>`);
     }
     if (!btns.length) {
-      btns.push(`<button type="button" class="btn btn-primary btn-sm full" data-view="contact">Request Service</button>`);
+      btns.push(`<button type="button" class="btn btn-primary btn-sm full" data-open-service="${esc(s.id)}">Details &amp; Inquiry</button>`);
     }
     return `<div class="card-actions">${btns.join("")}</div>`;
+  }
+
+  function prefillContactFromProject(p) {
+    showView("contact");
+    setTimeout(() => {
+      const srvSel = document.getElementById("cfService");
+      const customWrap = document.getElementById("cfCustomSrvWrap");
+      const customInp = document.getElementById("cfCustomSrv");
+      const budgetInp = document.getElementById("cfBudget");
+      const msgInp = document.getElementById("cfMsg");
+
+      if (srvSel) {
+        const match = Array.from(srvSel.options).find((o) => o.value === p.title || o.value === p.category);
+        if (match) {
+          srvSel.value = match.value;
+          toggleCustomServiceField();
+        } else {
+          srvSel.value = "__custom__";
+          toggleCustomServiceField();
+          if (customInp) customInp.value = `Project: ${p.title}`;
+        }
+      }
+      if (budgetInp && p.budget) budgetInp.value = p.budget;
+      if (msgInp && !msgInp.value.trim()) {
+        msgInp.value = `Hi Asad, I am interested in a project similar to "${p.title}" (${p.category || "Automation"})${p.budget ? ` — Budget: ${p.budget}` : ""}.`;
+      }
+      if (customWrap && !customWrap.classList.contains("hidden") && customInp && !customInp.value) {
+        customInp.value = p.title;
+      }
+      notify(`Project "${p.title}" loaded into inquiry form`, "ok");
+    }, 80);
   }
 
   function toggleCustomServiceField() {
@@ -214,6 +293,121 @@
       }
       if (dSel) dSel.value = dl.id;
     };
+    document.getElementById("detailModal").classList.add("open");
+  }
+
+  function bindGalleryCarousel(containerId, items = []) {
+    const box = document.getElementById(containerId);
+    if (!box || !items.length) return;
+    let idx = 0;
+    const renderSlide = () => {
+      const cur = items[idx];
+      const yt = cur.type === "video" ? youtubeEmbedUrl(cur.url) : "";
+      const mediaHtml =
+        cur.type === "video"
+          ? yt
+            ? `<iframe src="${esc(yt)}" allow="autoplay; encrypted-media; fullscreen" allowfullscreen style="width:100%;height:100%;border:0;"></iframe>`
+            : `<video src="${esc(cur.url)}" controls playsinline preload="metadata"></video>`
+          : `<img src="${esc(cur.url)}" alt="Gallery item ${idx + 1}" />`;
+      const navHtml =
+        items.length > 1
+          ? `
+            <button type="button" class="gallery-nav gallery-prev" aria-label="Previous"><i class="fa-solid fa-chevron-left"></i></button>
+            <button type="button" class="gallery-nav gallery-next" aria-label="Next"><i class="fa-solid fa-chevron-right"></i></button>
+          `
+          : "";
+      box.innerHTML = `${mediaHtml}${navHtml}`;
+      box.querySelector(".gallery-prev")?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        idx = (idx - 1 + items.length) % items.length;
+        renderSlide();
+        syncDots();
+      });
+      box.querySelector(".gallery-next")?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        idx = (idx + 1) % items.length;
+        renderSlide();
+        syncDots();
+      });
+    };
+    const dotsBox = document.getElementById(`${containerId}Dots`);
+    const syncDots = () => {
+      if (!dotsBox) return;
+      dotsBox.innerHTML = items
+        .map((_, i) => `<button type="button" class="gallery-dot ${i === idx ? "active" : ""}" data-i="${i}" aria-label="Slide ${i + 1}"></button>`)
+        .join("");
+      dotsBox.querySelectorAll(".gallery-dot").forEach((d) => {
+        d.onclick = () => {
+          idx = Number(d.dataset.i) || 0;
+          renderSlide();
+          syncDots();
+        };
+      });
+    };
+    renderSlide();
+    syncDots();
+  }
+
+  function openServiceModal(id) {
+    const s = state.data.services.find((x) => String(x.id) === String(id));
+    if (!s) return;
+    trackEvent("service_view", s.title);
+    const media = getMediaList(s);
+    const galleryHtml = media.length
+      ? `<div class="gallery-box" id="srvGalleryBox"></div><div class="gallery-dots" id="srvGalleryBoxDots"></div>`
+      : "";
+    const actions = [];
+    if (state.data.socials.fiverr?.enabled && s.fiverrUrl) {
+      actions.push(`<a href="${esc(s.fiverrUrl)}" target="_blank" rel="noopener" class="btn btn-primary">Order on Fiverr <i class="fa-solid fa-arrow-up-right-from-square"></i></a>`);
+    }
+    if (state.data.socials.upwork?.enabled && s.upworkUrl) {
+      actions.push(`<a href="${esc(s.upworkUrl)}" target="_blank" rel="noopener" class="btn btn-ghost">Upwork <i class="fa-solid fa-arrow-up-right-from-square"></i></a>`);
+    }
+    if (s.websiteUrl) {
+      actions.push(`<a href="${esc(s.websiteUrl)}" target="_blank" rel="noopener" class="btn btn-ghost"><i class="fa-solid fa-globe"></i> Visit Website</a>`);
+    }
+    actions.push(`<button type="button" class="btn btn-ghost" id="srvModalInquiryBtn">Request Custom Scope</button>`);
+
+    document.getElementById("detailModalBody").innerHTML = `
+      <div class="meta-row">
+        <span class="pill">${esc(s.category || "Service")}</span>
+        ${s.price ? `<span class="price-tag"><i class="fa-solid fa-tag"></i> ${esc(s.price)}</span>` : ""}
+      </div>
+      <h2 style="margin:10px 0 12px;">${esc(s.title)}</h2>
+      ${galleryHtml}
+      <div class="panel" style="padding:14px;margin-bottom:16px;">${esc(s.desc || "Custom automation and engineering package.")}</div>
+      <div class="card-actions">${actions.join("")}</div>`;
+    if (media.length) bindGalleryCarousel("srvGalleryBox", media);
+    document.getElementById("srvModalInquiryBtn")?.addEventListener("click", () => {
+      document.getElementById("detailModal").classList.remove("open");
+      prefillContactFromProject({ title: s.title, category: s.category, budget: s.price || "" });
+    });
+    document.getElementById("detailModal").classList.add("open");
+  }
+
+  function openDownloadModal(id) {
+    const dl = state.data.downloads.find((x) => String(x.id) === String(id));
+    if (!dl) return;
+    trackEvent("download_view", dl.title);
+    const media = getMediaList(dl);
+    const galleryHtml = media.length
+      ? `<div class="gallery-box" id="dlGalleryBox"></div><div class="gallery-dots" id="dlGalleryBoxDots"></div>`
+      : "";
+    const href = dl.url ? `href="${esc(dl.url)}" target="_blank" rel="noopener"` : `href="#downloads"`;
+    document.getElementById("detailModalBody").innerHTML = `
+      <div class="meta-row">
+        <span class="pill">${esc(dl.category || "Resource")}</span>
+        ${dl.version ? `<small style="color:var(--muted);">v${esc(dl.version)}</small>` : ""}
+      </div>
+      <h2 style="margin:10px 0 12px;">${esc(dl.title)}</h2>
+      ${galleryHtml}
+      <div class="panel" style="padding:14px;margin-bottom:16px;">${esc(dl.desc || "Lab resource and automation kit.")}</div>
+      <div class="card-actions">
+        <a ${href} class="btn btn-primary">Download ${dl.fileName ? esc(dl.fileName) : ""} <i class="fa-solid fa-download"></i></a>
+        <button type="button" class="btn btn-ghost" id="dlModalReviewsBtn"><i class="fa-regular fa-star"></i> Reviews</button>
+      </div>`;
+    if (media.length) bindGalleryCarousel("dlGalleryBox", media);
+    document.getElementById("dlModalReviewsBtn")?.addEventListener("click", () => openDownloadReviews(dl.id));
     document.getElementById("detailModal").classList.add("open");
   }
 
@@ -325,27 +519,43 @@
     if (d.socials.email?.enabled) markets.push(`<a href="${esc(mailLink)}"><i class="fa-solid fa-envelope"></i> ${esc(d.socials.email.url)}</a>`);
     document.getElementById("heroMarketLinks").innerHTML = markets.join("");
 
-    const srvCard = (s) => `
-      <article class="card reveal">
-        ${s.image ? `<img src="${esc(s.image)}" alt="${esc(s.title)}" class="card-thumb" />` : ""}
-        <span class="pill">${esc(s.category)}</span>
-        <h3>${esc(s.title)}</h3>
-        <p>${esc(s.desc)}</p>
-        ${serviceButtonsHTML(s)}
-      </article>`;
+    const srvCard = (s) => {
+      const mediaCount = getMediaList(s).length;
+      return `
+        <article class="card card-compact card-clickable reveal" data-open-service="${esc(s.id)}">
+          ${s.image ? `<div class="thumb-wrap"><img src="${esc(s.image)}" alt="${esc(s.title)}" class="card-thumb" />${mediaCount > 1 ? `<span class="media-count-badge"><i class="fa-regular fa-images"></i> ${mediaCount}</span>` : ""}</div>` : ""}
+          <div class="meta-row">
+            <span class="pill">${esc(s.category || "Service")}</span>
+            ${s.price ? `<span class="price-tag">${esc(s.price)}</span>` : ""}
+          </div>
+          <h3>${esc(s.title)}</h3>
+          <p class="card-summary">${esc(s.desc || "")}</p>
+          ${serviceButtonsHTML(s)}
+        </article>`;
+    };
     document.getElementById("homeServicesGrid").innerHTML = d.services.slice(0, 3).map(srvCard).join("");
     renderChips("serviceFilters", d.categories.services, state.activeSrvCat, (v) => { state.activeSrvCat = v; renderPublic(); });
     document.getElementById("servicesGrid").innerHTML =
       (state.activeSrvCat === "All" ? d.services : d.services.filter((x) => x.category === state.activeSrvCat)).map(srvCard).join("");
 
-    const prjCard = (p) => `
-      <article class="card reveal">
-        ${p.image ? `<img src="${esc(p.image)}" alt="${esc(p.title)}" class="card-thumb" />` : ""}
-        <span class="pill">${esc(p.category)}</span>
-        <h3>${esc(p.title)}</h3>
-        <p>${esc(p.desc)}</p>
-        <button type="button" class="btn btn-ghost btn-sm full" data-open-project="${esc(p.id)}">${p.videoUrl ? "Watch Demo & Case Study" : "View Case Study"}</button>
-      </article>`;
+    const prjCard = (p) => {
+      const mediaCount = getMediaList(p).length;
+      const hasFiverr = Boolean(state.data.socials.fiverr?.enabled && p.fiverrUrl);
+      const actionBtn = hasFiverr
+        ? `<a href="${esc(p.fiverrUrl)}" target="_blank" rel="noopener" class="btn btn-primary btn-sm full" data-stop-card="1">Order on Fiverr <i class="fa-solid fa-arrow-up-right-from-square"></i></a>`
+        : `<button type="button" class="btn btn-ghost btn-sm full" data-project-order="${esc(p.id)}">${p.videoUrl ? "Watch Demo &amp; Inquire" : "Order / Inquire"}</button>`;
+      return `
+        <article class="card card-compact card-clickable reveal" data-open-project="${esc(p.id)}">
+          ${p.image ? `<div class="thumb-wrap"><img src="${esc(p.image)}" alt="${esc(p.title)}" class="card-thumb" />${mediaCount > 1 ? `<span class="media-count-badge"><i class="fa-regular fa-images"></i> ${mediaCount}</span>` : p.videoUrl ? `<span class="media-count-badge"><i class="fa-solid fa-play"></i> Video</span>` : ""}</div>` : ""}
+          <div class="meta-row">
+            <span class="pill">${esc(p.category || "Project")}</span>
+            ${p.budget ? `<span class="price-tag">${esc(p.budget)}</span>` : ""}
+          </div>
+          <h3>${esc(p.title)}</h3>
+          <p class="card-summary">${esc(p.desc || "")}</p>
+          ${actionBtn}
+        </article>`;
+    };
     document.getElementById("homeProjectsGrid").innerHTML = d.projects.slice(0, 3).map(prjCard).join("");
     renderChips("projectFilters", d.categories.projects, state.activePrjCat, (v) => { state.activePrjCat = v; renderPublic(); });
     document.getElementById("projectsGrid").innerHTML =
@@ -361,13 +571,13 @@
             (r) => r.isApproved !== false && r.targetType === "download" && String(r.downloadId) === String(dl.id)
           ).length;
           return `
-            <article class="card reveal">
-              ${dl.image ? `<img src="${esc(dl.image)}" alt="${esc(dl.title)}" class="card-thumb" />` : ""}
-              <div style="display:flex;justify-content:space-between;align-items:center;"><span class="pill">${esc(dl.category)}</span><small style="color:var(--muted);">v${esc(dl.version || "1.0")}</small></div>
+            <article class="card card-compact card-clickable reveal" data-open-download="${esc(dl.id)}">
+              ${dl.image ? `<div class="thumb-wrap"><img src="${esc(dl.image)}" alt="${esc(dl.title)}" class="card-thumb" /></div>` : ""}
+              <div class="meta-row"><span class="pill">${esc(dl.category || "Resource")}</span><small style="color:var(--muted);">v${esc(dl.version || "1.0")}</small></div>
               <h3>${esc(dl.title)}</h3>
-              <p>${esc(dl.desc)}</p>
+              <p class="card-summary">${esc(dl.desc || "")}</p>
               <div class="card-actions">
-                <a ${href} class="btn btn-primary btn-sm" style="flex:1;">Download ${dl.fileName ? esc(dl.fileName) : ""} <i class="fa-solid fa-download"></i></a>
+                <a ${href} class="btn btn-primary btn-sm" style="flex:1;" data-stop-card="1">Download ${dl.fileName ? esc(dl.fileName) : ""} <i class="fa-solid fa-download"></i></a>
                 ${reviewsOn ? `<button type="button" class="btn btn-ghost btn-sm" data-open-dl-reviews="${esc(dl.id)}"><i class="fa-regular fa-star"></i> (${count})</button>` : ""}
               </div>
             </article>`;
@@ -438,20 +648,74 @@
       icons.push(`<a href="${esc(ch.href)}" ${ch.external ? 'target="_blank" rel="noopener"' : ""} title="${esc(ch.label)}" aria-label="${esc(ch.label)}"><i class="${esc(ch.icon)}"></i></a>`);
       footerLinks.push(`<a href="${esc(ch.href)}" ${ch.external ? 'target="_blank" rel="noopener"' : ""}>${esc(ch.label)}</a>`);
       if (["whatsapp", "email"].includes(ch.key)) {
-        fabItems.push(`<a href="${esc(ch.href)}" ${ch.external ? 'target="_blank" rel="noopener"' : ""} class="fab-item"><i class="${esc(ch.icon)}" style="color:var(--cyan);"></i> ${esc(ch.label)}</a>`);
+        fabItems.push(`<a href="${esc(ch.href)}" ${ch.external ? 'target="_blank" rel="noopener"' : ""} class="fab-item" data-fab-track="${esc(ch.label)}"><i class="${esc(ch.icon)}" style="color:var(--cyan);"></i> ${esc(ch.label)}</a>`);
       }
     });
+
+    // Admin-configured extra FAB items (optional)
+    if (Array.isArray(d.fabItems) && d.fabItems.length) {
+      d.fabItems
+        .filter((item) => item && item.enabled !== false && item.label && item.url)
+        .forEach((item) => {
+          const isExternal = /^https?:\/\//i.test(item.url);
+          fabItems.push(
+            `<a href="${esc(item.url)}" ${isExternal ? 'target="_blank" rel="noopener"' : ""} class="fab-item" data-fab-track="${esc(item.label)}"><i class="${esc(item.icon || "fa-solid fa-paper-plane")}" style="color:var(--cyan);"></i> ${esc(item.label)}</a>`
+          );
+        });
+    }
 
     document.getElementById("contactDirectCards").innerHTML = direct.join("") || `<p style="color:var(--muted);">No direct channels enabled.</p>`;
     document.getElementById("contactSocialIcons").innerHTML = icons.join("");
     document.getElementById("footerDynamicLinks").innerHTML = footerLinks.join("");
     document.getElementById("fabMenu").innerHTML = fabItems.join("") || `<button type="button" class="fab-item" data-view="contact">Open Contact Us</button>`;
 
-    document.querySelectorAll("[data-open-project]").forEach((btn) => {
-      btn.onclick = () => openProject(btn.dataset.openProject);
+    document.querySelectorAll("[data-stop-card]").forEach((el) => {
+      el.addEventListener("click", (e) => {
+        e.stopPropagation();
+        trackEvent("outbound_click", el.textContent.trim() || "link");
+      });
+    });
+    document.querySelectorAll("[data-open-service]").forEach((el) => {
+      el.onclick = (e) => {
+        if (e.target.closest("[data-stop-card]")) return;
+        e.stopPropagation();
+        openServiceModal(el.dataset.openService);
+      };
+    });
+    document.querySelectorAll("[data-open-project]").forEach((el) => {
+      el.onclick = (e) => {
+        if (e.target.closest("[data-stop-card]")) return;
+        e.stopPropagation();
+        openProject(el.dataset.openProject);
+      };
+    });
+    document.querySelectorAll("[data-project-order]").forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const p = d.projects.find((x) => String(x.id) === String(btn.dataset.projectOrder));
+        if (!p) return;
+        if (d.socials.fiverr?.enabled && p.fiverrUrl) {
+          window.open(p.fiverrUrl, "_blank", "noopener");
+        } else {
+          prefillContactFromProject(p);
+        }
+      };
+    });
+    document.querySelectorAll("[data-open-download]").forEach((el) => {
+      el.onclick = (e) => {
+        if (e.target.closest("[data-stop-card], [data-open-dl-reviews]")) return;
+        e.stopPropagation();
+        openDownloadModal(el.dataset.openDownload);
+      };
     });
     document.querySelectorAll("[data-open-dl-reviews]").forEach((btn) => {
-      btn.onclick = () => openDownloadReviews(btn.dataset.openDlReviews);
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        openDownloadReviews(btn.dataset.openDlReviews);
+      };
+    });
+    document.querySelectorAll("[data-fab-track]").forEach((el) => {
+      el.addEventListener("click", () => trackEvent("fab_channel", el.dataset.fabTrack));
     });
     document.querySelectorAll("[data-view]").forEach((el) => {
       el.onclick = (e) => {
@@ -465,45 +729,39 @@
   }
 
   function openProject(id) {
-    const p = state.data.projects.find((x) => x.id === id);
+    const p = state.data.projects.find((x) => String(x.id) === String(id));
     if (!p) return;
-    const yt = (p.videoUrl || "").match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([A-Za-z0-9_-]+)/);
-    const media = yt
-      ? `<div class="project-video-wrap" style="margin-bottom:14px;">
-           <iframe src="https://www.youtube.com/embed/${yt[1]}?autoplay=1&rel=0" allow="autoplay; encrypted-media; fullscreen" allowfullscreen style="width:100%;aspect-ratio:16/9;border:0;border-radius:12px;display:block;"></iframe>
-         </div>`
-      : p.videoUrl
-      ? `<div class="project-video-wrap" style="margin-bottom:14px;">
-           <video id="prjModalVideo" src="${esc(p.videoUrl)}" controls autoplay playsinline preload="metadata" style="width:100%;max-height:72vh;border-radius:12px;background:#040b18;display:block;"></video>
-           <div class="card-actions" style="margin-top:8px;">
-             <button type="button" class="btn btn-ghost btn-sm" id="prjFullscreenBtn"><i class="fa-solid fa-expand"></i> Fullscreen</button>
-           </div>
-         </div>`
-      : p.image
-      ? `<img src="${esc(p.image)}" alt="${esc(p.title)}" style="width:100%;max-height:360px;object-fit:cover;border-radius:12px;margin-bottom:14px;display:block;" />`
+    trackEvent("project_view", p.title);
+    const media = getMediaList(p);
+    const galleryHtml = media.length
+      ? `<div class="gallery-box" id="prjGalleryBox"></div><div class="gallery-dots" id="prjGalleryBoxDots"></div>`
       : "";
+    const hasFiverr = Boolean(state.data.socials.fiverr?.enabled && p.fiverrUrl);
+    const primaryCta = hasFiverr
+      ? `<a href="${esc(p.fiverrUrl)}" target="_blank" rel="noopener" class="btn btn-primary">Order on Fiverr <i class="fa-solid fa-arrow-up-right-from-square"></i></a>`
+      : `<button type="button" class="btn btn-primary" id="modalReqBtn">Request Similar System</button>`;
+
     document.getElementById("detailModalBody").innerHTML = `
-      <span class="pill">${esc(p.category)}</span>
-      <h2 style="margin:10px 0 12px;">${esc(p.title)}</h2>
-      ${media}
-      <div class="form-stack" style="margin-bottom:16px;">
-        <div class="panel" style="padding:14px;"><strong>Problem:</strong> ${esc(p.problem)}</div>
-        <div class="panel" style="padding:14px;"><strong>Solution:</strong> ${esc(p.solution)}</div>
+      <div class="meta-row">
+        <span class="pill">${esc(p.category || "Project")}</span>
+        ${p.budget ? `<span class="price-tag"><i class="fa-solid fa-wallet"></i> ${esc(p.budget)}</span>` : ""}
       </div>
-      <button type="button" class="btn btn-primary" id="modalReqBtn">Request Similar System</button>`;
-    const vidEl = document.getElementById("prjModalVideo");
-    const fsBtn = document.getElementById("prjFullscreenBtn");
-    if (vidEl && fsBtn) {
-      fsBtn.onclick = () => {
-        const reqFs = vidEl.requestFullscreen || vidEl.webkitRequestFullscreen || vidEl.msRequestFullscreen;
-        if (reqFs) reqFs.call(vidEl).catch(() => {});
-      };
-    }
-    document.getElementById("modalReqBtn").onclick = () => {
-      if (vidEl) vidEl.pause();
+      <h2 style="margin:10px 0 12px;">${esc(p.title)}</h2>
+      ${galleryHtml}
+      ${p.desc ? `<p style="color:var(--muted);margin-bottom:12px;">${esc(p.desc)}</p>` : ""}
+      <div class="form-stack" style="margin-bottom:16px;">
+        ${p.problem ? `<div class="panel" style="padding:14px;"><strong>Problem:</strong> ${esc(p.problem)}</div>` : ""}
+        ${p.solution ? `<div class="panel" style="padding:14px;"><strong>Solution:</strong> ${esc(p.solution)}</div>` : ""}
+      </div>
+      <div class="card-actions">
+        ${primaryCta}
+        ${hasFiverr ? `<button type="button" class="btn btn-ghost" id="modalReqBtn">Fill Inquiry Form</button>` : ""}
+      </div>`;
+    if (media.length) bindGalleryCarousel("prjGalleryBox", media);
+    document.getElementById("modalReqBtn")?.addEventListener("click", () => {
       document.getElementById("detailModal").classList.remove("open");
-      showView("contact");
-    };
+      prefillContactFromProject(p);
+    });
     document.getElementById("detailModal").classList.add("open");
   }
 
@@ -520,12 +778,12 @@
     document.getElementById("yearNow").textContent = new Date().getFullYear();
 
     await refreshAll();
+    trackEvent("session_start", document.referrer || "direct");
     window.ATL_INTRO.maybeShowIntro(state.data, false);
 
     document.getElementById("cfService").addEventListener("change", toggleCustomServiceField);
     document.getElementById("rvTargetType")?.addEventListener("change", toggleReviewDownloadField);
 
-    // Star picker with live label for public reviews
     const picker = document.getElementById("rvStarPicker");
     const ratingLabels = {
       1: "Poor (1/5)",
@@ -551,7 +809,6 @@
       });
     }
 
-    // Optional Drag & Drop photo/screenshot on review form
     let rvAvatarFile = null;
     const dzRv = document.getElementById("dzReviewAvatar");
     const inpRv = document.getElementById("rvAvatarFile");
@@ -585,7 +842,6 @@
       document.getElementById("loginModal")?.classList.remove("open");
     });
 
-    // Triple-click on footer copyright opens Supabase Auth Admin login
     let clicks = 0, timer = null;
     document.getElementById("footerAdminTrigger").addEventListener("click", () => {
       clicks++;
@@ -638,20 +894,24 @@
         budget: cfBudget.value.trim(),
         msg: cfMsg.value.trim()
       };
+      const deliveryMode = state.data.automation?.leadDelivery || "inbox";
       pulseButton(btn, "saving", "Sending...");
       try {
-        await window.ATL_DB.submitLead(rec);
+        if (deliveryMode !== "email_only") {
+          await window.ATL_DB.submitLead(rec);
+        }
         const hooks = [state.data.automation.makeWebhook, state.data.automation.sheetWebhook].filter(Boolean);
         for (const h of hooks) {
           try {
             await fetch(h, { method: "POST", mode: "no-cors", headers: { "Content-Type": "application/json" }, body: JSON.stringify(rec) });
           } catch {}
         }
-        statusEl.textContent = "Inquiry submitted and saved.";
+        trackEvent("lead_submitted", chosenService);
+        statusEl.textContent = deliveryMode === "email_only" ? "Prepared for email delivery." : "Inquiry submitted and saved.";
         statusEl.classList.add("ok");
         pulseButton(btn, "saved", "Sent");
         notify("Inquiry submitted successfully", "ok");
-        if (state.data.automation.openMailDraft) {
+        if (state.data.automation.openMailDraft || deliveryMode === "email_only" || deliveryMode === "both") {
           window.location.href = mailHref(
             `Lead: ${rec.name} (${rec.service})`,
             `Name: ${rec.name}\nEmail: ${rec.email}\nCountry: ${rec.country}\nPhone: ${rec.phone || "N/A"}\nService: ${rec.service}\nBudget: ${rec.budget || "N/A"}\n\n${rec.msg}`
@@ -722,5 +982,5 @@
     });
   });
 
-  window.ATL_APP = { esc, state, notify, pulseButton, refreshAll, showView };
+  window.ATL_APP = { esc, state, notify, pulseButton, refreshAll, showView, trackEvent };
 })();

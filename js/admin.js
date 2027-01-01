@@ -77,6 +77,22 @@
     });
   }
 
+  function parseGalleryInput(raw = "") {
+    return String(raw || "")
+      .split(/[\n,]+/)
+      .map((u) => u.trim())
+      .filter(Boolean)
+      .map((url) => ({ type: /\.(mp4|webm|mov)(\?|$)/i.test(url) ? "video" : "image", url }));
+  }
+
+  function getLocalAnalytics() {
+    try {
+      return JSON.parse(localStorage.getItem("atl_local_analytics_v1") || "[]");
+    } catch {
+      return [];
+    }
+  }
+
   async function render(mod = curMod) {
     bindSidebarNav();
     curMod = mod;
@@ -103,32 +119,76 @@
         const leadsCount = (leadsRes.data || []).length;
         const revPending = (revRes.data || []).filter((r) => !r.is_approved).length;
         const logs = logsRes.data || [];
+        const events = getLocalAnalytics();
+        const sessions = events.filter((e) => e.type === "session_start").length;
+        const pageViews = events.filter((e) => e.type === "page_view");
+        const clicks = events.filter((e) => ["outbound_click", "fab_channel", "project_view", "service_view", "download_view"].includes(e.type)).length;
+
+        const counts = {};
+        pageViews.forEach((pv) => {
+          const k = pv.label || "home";
+          counts[k] = (counts[k] || 0) + 1;
+        });
+        const topPages = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 6);
+        const maxVal = Math.max(1, ...topPages.map(([, v]) => v));
+
         box.innerHTML = `
+          <div class="kpi-grid">
+            <div class="stat-box"><small>Sessions (Local)</small><strong>${sessions}</strong></div>
+            <div class="stat-box"><small>Page Views (Local)</small><strong>${pageViews.length}</strong></div>
+            <div class="stat-box"><small>Interactions</small><strong>${clicks}</strong></div>
+            <div class="stat-box"><small>Leads / Pending Reviews</small><strong>${leadsCount} / ${revPending}</strong></div>
+          </div>
           <div class="grid-4" style="margin-bottom:18px;">
             <div class="stat-box"><small>Services</small><strong>${d.services.length}</strong></div>
             <div class="stat-box"><small>Projects</small><strong>${d.projects.length}</strong></div>
             <div class="stat-box"><small>Downloads</small><strong>${d.downloads.length}</strong></div>
-            <div class="stat-box"><small>Leads / Pending Reviews</small><strong>${leadsCount} / ${revPending}</strong></div>
+            <div class="stat-box"><small>Lead Routing</small><strong style="font-size:1.1rem;color:var(--cyan);">${esc(d.automation?.leadDelivery || "inbox")}</strong></div>
+          </div>
+          <div class="panel" style="margin-bottom:18px;">
+            <h3>Page Views Breakdown</h3>
+            <div class="analytics-bars">${
+              topPages.length
+                ? topPages.map(([k, v]) => `
+                    <div class="bar-row">
+                      <span>${esc(k)}</span>
+                      <div class="bar-track"><div class="bar-fill" style="width:${Math.round((v / maxVal) * 100)}%;"></div></div>
+                      <strong>${v}</strong>
+                    </div>`).join("")
+                : `<p style="color:var(--muted);font-size:0.86rem;">No tracked page views yet.</p>`
+            }</div>
           </div>
           <div class="panel table-wrap"><h3>Recent Activity Log</h3><table style="margin-top:10px;"><tr><th>Time</th><th>Action</th></tr>${
             logs.map((l) => `<tr><td>${esc(new Date(l.created_at).toLocaleString())}</td><td>${esc(l.action)}</td></tr>`).join("") || `<tr><td colspan="2" style="color:var(--muted);">No logs yet.</td></tr>`
           }</table></div>`;
       } else if (mod === "intro") {
-        const iv = d.introVideos || { en: { enabled: false, url: "" }, ur: { enabled: false, url: "" } };
-        let pendEnFile = null, pendUrFile = null;
+        const iv = d.introVideos || { en: { enabled: false, url: "", poster: "" }, ur: { enabled: false, url: "", poster: "" } };
+        let pendEnFile = null, pendUrFile = null, pendEnPoster = null, pendUrPoster = null;
         box.innerHTML = `
           <div class="panel">
-            <h3>Dual-Language Intro Videos (First Visit)</h3>
+            <h3>Dual-Language Intro Videos (Optional Thumbnails)</h3>
             <form id="fAdmIntro" class="form-stack" style="margin-top:12px;">
               <div class="panel" style="padding:16px;">
                 <div class="toggle-row" style="margin-bottom:10px;"><strong>English Intro Video</strong><input type="checkbox" id="enEnabled" ${iv.en?.enabled ? "checked" : ""} /></div>
-                <label>Video URL <input id="enUrl" value="${esc(iv.en?.url || "")}" placeholder="https://..." /></label>
-                <div class="dropzone" id="dzEn" style="margin-top:8px;">Drag &amp; drop English video <small id="lblEn">uploads to intros bucket</small><input type="file" id="enFile" accept="video/*" style="margin-top:6px;" /></div>
+                <div class="grid-2">
+                  <label>Video URL <input id="enUrl" value="${esc(iv.en?.url || "")}" placeholder="https://..." /></label>
+                  <label>Thumbnail URL (optional) <input id="enPoster" value="${esc(iv.en?.poster || "")}" placeholder="https://..." /></label>
+                </div>
+                <div class="grid-2" style="margin-top:8px;">
+                  <div class="dropzone" id="dzEn">Drag &amp; drop English video <small id="lblEn">uploads to intros bucket</small><input type="file" id="enFile" accept="video/*" style="margin-top:6px;" /></div>
+                  <div class="dropzone" id="dzEnPoster">Thumbnail image <small id="lblEnPoster">optional</small><input type="file" id="enPosterFile" accept="image/*" style="margin-top:6px;" /></div>
+                </div>
               </div>
               <div class="panel" style="padding:16px;">
                 <div class="toggle-row" style="margin-bottom:10px;"><strong>Urdu Intro Video</strong><input type="checkbox" id="urEnabled" ${iv.ur?.enabled ? "checked" : ""} /></div>
-                <label>Video URL <input id="urUrl" value="${esc(iv.ur?.url || "")}" placeholder="https://..." /></label>
-                <div class="dropzone" id="dzUr" style="margin-top:8px;">Drag &amp; drop Urdu video <small id="lblUr">uploads to intros bucket</small><input type="file" id="urFile" accept="video/*" style="margin-top:6px;" /></div>
+                <div class="grid-2">
+                  <label>Video URL <input id="urUrl" value="${esc(iv.ur?.url || "")}" placeholder="https://..." /></label>
+                  <label>Thumbnail URL (optional) <input id="urPoster" value="${esc(iv.ur?.poster || "")}" placeholder="https://..." /></label>
+                </div>
+                <div class="grid-2" style="margin-top:8px;">
+                  <div class="dropzone" id="dzUr">Drag &amp; drop Urdu video <small id="lblUr">uploads to intros bucket</small><input type="file" id="urFile" accept="video/*" style="margin-top:6px;" /></div>
+                  <div class="dropzone" id="dzUrPoster">Thumbnail image <small id="lblUrPoster">optional</small><input type="file" id="urPosterFile" accept="image/*" style="margin-top:6px;" /></div>
+                </div>
               </div>
               <div class="card-actions">
                 <button class="btn btn-primary" id="btnSaveIntro" type="submit">Save Intro Videos</button>
@@ -138,7 +198,9 @@
             <p class="status-msg" id="stIntro"></p>
           </div>`;
         bindDropzone("dzEn", "enFile", "lblEn", (f) => { pendEnFile = f; });
+        bindDropzone("dzEnPoster", "enPosterFile", "lblEnPoster", (f) => { pendEnPoster = f; });
         bindDropzone("dzUr", "urFile", "lblUr", (f) => { pendUrFile = f; });
+        bindDropzone("dzUrPoster", "urPosterFile", "lblUrPoster", (f) => { pendUrPoster = f; });
         document.getElementById("previewIntroBtn").onclick = () => window.ATL_INTRO.maybeShowIntro(window.ATL_APP.state.data, true);
         document.getElementById("fAdmIntro").onsubmit = async (e) => {
           e.preventDefault();
@@ -147,11 +209,15 @@
           try {
             let enUrl = document.getElementById("enUrl").value.trim();
             let urUrl = document.getElementById("urUrl").value.trim();
+            let enPoster = document.getElementById("enPoster").value.trim();
+            let urPoster = document.getElementById("urPoster").value.trim();
             if (pendEnFile) enUrl = (await window.ATL_DB.uploadToBucket("intros", pendEnFile, "en")).publicUrl;
             if (pendUrFile) urUrl = (await window.ATL_DB.uploadToBucket("intros", pendUrFile, "ur")).publicUrl;
+            if (pendEnPoster) enPoster = (await window.ATL_DB.uploadToBucket("media", pendEnPoster, "intros-posters")).publicUrl;
+            if (pendUrPoster) urPoster = (await window.ATL_DB.uploadToBucket("media", pendUrPoster, "intros-posters")).publicUrl;
             const intro_videos = {
-              en: { enabled: document.getElementById("enEnabled").checked, url: enUrl },
-              ur: { enabled: document.getElementById("urEnabled").checked, url: urUrl }
+              en: { enabled: document.getElementById("enEnabled").checked, url: enUrl, poster: enPoster },
+              ur: { enabled: document.getElementById("urEnabled").checked, url: urUrl, poster: urPoster }
             };
             await window.ATL_DB.saveSettingsPatch({ intro_videos }, "Updated intro videos");
             await window.ATL_APP.refreshAll();
@@ -306,17 +372,24 @@
           };
         });
       } else if (mod === "services") {
-        let pendImg = null;
+        let pendImg = null, pendGallery = [];
         box.innerHTML = `
-          <div class="panel" style="margin-bottom:18px;"><h3>Add Service</h3><form id="fAdmSrv" class="form-stack" style="margin-top:12px;">
+          <div class="panel" style="margin-bottom:18px;"><h3>Add Service (All extra fields optional)</h3><form id="fAdmSrv" class="form-stack" style="margin-top:12px;">
             <div class="grid-2"><label>Title <input id="asTitle" required /></label><label>Category <select id="asCat">${(d.categories.services || []).map((c) => `<option>${esc(c)}</option>`).join("")}</select></label></div>
-            <div class="grid-2"><label>Fiverr URL <input id="asFiv" type="url" /></label><label>Upwork URL <input id="asUpw" type="url" /></label></div>
-            <div class="grid-2"><label>Image URL <input id="asImg" /></label><div class="dropzone" id="dzSrv">Drag &amp; drop image <small id="lblSrv">uploads to media</small><input type="file" id="asImgFile" accept="image/*" style="margin-top:6px;" /></div></div>
-            <label>Description <textarea id="asDesc" rows="2" required></textarea></label>
+            <div class="grid-3"><label>Price (optional) <input id="asPrice" placeholder="e.g. $150 or Starting $99" /></label><label>Fiverr URL (optional) <input id="asFiv" type="url" /></label><label>Upwork URL (optional) <input id="asUpw" type="url" /></label></div>
+            <div class="grid-2"><label>Website Link (optional) <input id="asWeb" type="url" placeholder="https://example.com" /></label><label>Cover Image URL (optional) <input id="asImg" /></label></div>
+            <div class="grid-2"><div class="dropzone" id="dzSrv">Cover image <small id="lblSrv">optional</small><input type="file" id="asImgFile" accept="image/*" style="margin-top:6px;" /></div><div class="dropzone" id="dzSrvGal">Extra gallery images <small id="lblSrvGal">multiple allowed</small><input type="file" id="asGalFiles" accept="image/*" multiple style="margin-top:6px;" /></div></div>
+            <label>Gallery URLs (optional, comma/newline) <textarea id="asGalUrls" rows="2" placeholder="https://..."></textarea></label>
+            <label>Description (optional) <textarea id="asDesc" rows="2"></textarea></label>
             <button class="btn btn-primary" id="btnSaveSrv" type="submit">Publish Service</button>
           </form><p class="status-msg" id="stSrv"></p></div>
-          <div class="panel table-wrap"><table><tr><th>Title</th><th>Category</th><th>Action</th></tr>${d.services.map((s) => `<tr><td>${esc(s.title)}</td><td>${esc(s.category)}</td><td><button class="btn btn-danger btn-sm" data-del="services:${s.id}">Delete</button></td></tr>`).join("")}</table></div>`;
+          <div class="panel table-wrap"><table><tr><th>Title</th><th>Category</th><th>Price</th><th>Action</th></tr>${d.services.map((s) => `<tr><td>${esc(s.title)}</td><td>${esc(s.category)}</td><td>${esc(s.price || "-")}</td><td><button class="btn btn-danger btn-sm" data-del="services:${s.id}">Delete</button></td></tr>`).join("")}</table></div>`;
         bindDropzone("dzSrv", "asImgFile", "lblSrv", (f) => { pendImg = f; });
+        document.getElementById("asGalFiles")?.addEventListener("change", (e) => {
+          pendGallery = Array.from(e.target.files || []);
+          const lbl = document.getElementById("lblSrvGal");
+          if (lbl) lbl.textContent = `${pendGallery.length} files selected`;
+        });
         document.getElementById("fAdmSrv").onsubmit = async (e) => {
           e.preventDefault();
           const btn = document.getElementById("btnSaveSrv");
@@ -324,7 +397,23 @@
           try {
             let image_url = asImg.value.trim();
             if (pendImg) image_url = (await window.ATL_DB.uploadToBucket("media", pendImg, "services")).publicUrl;
-            const { error } = await client.from("services").insert({ title: asTitle.value.trim(), category: asCat.value, fiverr_url: asFiv.value.trim(), upwork_url: asUpw.value.trim(), image_url, description: asDesc.value.trim() });
+            const gallery = parseGalleryInput(asGalUrls.value);
+            for (const f of pendGallery) {
+              const up = await window.ATL_DB.uploadToBucket("media", f, "services-gallery");
+              gallery.push({ type: "image", url: up.publicUrl });
+            }
+            const payload = {
+              title: asTitle.value.trim(),
+              category: asCat.value,
+              price: asPrice.value.trim(),
+              website_url: asWeb.value.trim(),
+              fiverr_url: asFiv.value.trim(),
+              upwork_url: asUpw.value.trim(),
+              image_url,
+              gallery,
+              description: asDesc.value.trim()
+            };
+            const { error } = await client.from("services").insert(payload);
             if (error) throw error;
             await window.ATL_DB.writeLog("Added Service");
             await window.ATL_APP.refreshAll();
@@ -337,22 +426,29 @@
         };
         bindRowDeletes("services");
       } else if (mod === "projects") {
-        let pendImg = null, pendVid = null;
+        let pendImg = null, pendVid = null, pendGallery = [];
         box.innerHTML = `
-          <div class="panel" style="margin-bottom:18px;"><h3>Add Project</h3><form id="fAdmPrj" class="form-stack" style="margin-top:12px;">
-            <div class="grid-2"><label>Title <input id="apTitle" required /></label><label>Category <select id="apCat">${(d.categories.projects || []).map((c) => `<option>${esc(c)}</option>`).join("")}</select></label></div>
-            <div class="grid-2"><label>Image URL <input id="apImg" /></label><div class="dropzone" id="dzPrj">Drag &amp; drop image <small id="lblPrj">uploads to media</small><input type="file" id="apImgFile" accept="image/*" style="margin-top:6px;" /></div></div>
+          <div class="panel" style="margin-bottom:18px;"><h3>Add Project (Optional fields supported)</h3><form id="fAdmPrj" class="form-stack" style="margin-top:12px;">
+            <div class="grid-3"><label>Title <input id="apTitle" required /></label><label>Category <select id="apCat">${(d.categories.projects || []).map((c) => `<option>${esc(c)}</option>`).join("")}</select></label><label>Budget Range (optional) <input id="apBudget" placeholder="e.g. $300 - $900" /></label></div>
+            <div class="grid-2"><label>Fiverr Gig URL (optional) <input id="apFiv" type="url" placeholder="https://www.fiverr.com/..." /></label><label>Cover Image URL (optional) <input id="apImg" /></label></div>
+            <div class="grid-2"><div class="dropzone" id="dzPrj">Cover image <small id="lblPrj">optional</small><input type="file" id="apImgFile" accept="image/*" style="margin-top:6px;" /></div><div class="dropzone" id="dzPrjGal">Gallery images <small id="lblPrjGal">multiple allowed</small><input type="file" id="apGalFiles" accept="image/*" multiple style="margin-top:6px;" /></div></div>
             <div class="grid-2">
-              <label>Video URL <input id="apVid" placeholder="https://... or upload below" /></label>
-              <div class="dropzone" id="dzPrjVid">Choose / Drag Video File <small id="lblPrjVid">uploads to media bucket</small><input type="file" id="apVidFile" accept="video/*" style="margin-top:6px;" /></div>
+              <label>Video URL (optional) <input id="apVid" placeholder="https://... or upload below" /></label>
+              <div class="dropzone" id="dzPrjVid">Video file <small id="lblPrjVid">optional</small><input type="file" id="apVidFile" accept="video/*" style="margin-top:6px;" /></div>
             </div>
-            <label>Summary <input id="apDesc" required /></label>
-            <div class="grid-2"><label>Problem <input id="apProb" required /></label><label>Solution <input id="apSol" required /></label></div>
+            <label>Gallery URLs (optional) <textarea id="apGalUrls" rows="2" placeholder="https://..."></textarea></label>
+            <label>Summary (optional) <input id="apDesc" /></label>
+            <div class="grid-2"><label>Problem (optional) <input id="apProb" /></label><label>Solution (optional) <input id="apSol" /></label></div>
             <button class="btn btn-primary" id="btnSavePrj" type="submit">Publish Project</button>
           </form><p class="status-msg" id="stPrj"></p></div>
-          <div class="panel table-wrap"><table><tr><th>Title</th><th>Category</th><th>Video</th><th>Action</th></tr>${d.projects.map((p) => `<tr><td>${esc(p.title)}</td><td>${esc(p.category)}</td><td>${p.videoUrl ? "Yes" : "None"}</td><td><button class="btn btn-danger btn-sm" data-del="projects:${p.id}">Delete</button></td></tr>`).join("")}</table></div>`;
+          <div class="panel table-wrap"><table><tr><th>Title</th><th>Category</th><th>Budget</th><th>Fiverr</th><th>Action</th></tr>${d.projects.map((p) => `<tr><td>${esc(p.title)}</td><td>${esc(p.category)}</td><td>${esc(p.budget || "-")}</td><td>${p.fiverrUrl ? "Yes" : "Form"}</td><td><button class="btn btn-danger btn-sm" data-del="projects:${p.id}">Delete</button></td></tr>`).join("")}</table></div>`;
         bindDropzone("dzPrj", "apImgFile", "lblPrj", (f) => { pendImg = f; });
         bindDropzone("dzPrjVid", "apVidFile", "lblPrjVid", (f) => { pendVid = f; });
+        document.getElementById("apGalFiles")?.addEventListener("change", (e) => {
+          pendGallery = Array.from(e.target.files || []);
+          const lbl = document.getElementById("lblPrjGal");
+          if (lbl) lbl.textContent = `${pendGallery.length} files selected`;
+        });
         document.getElementById("fAdmPrj").onsubmit = async (e) => {
           e.preventDefault();
           const btn = document.getElementById("btnSavePrj");
@@ -362,7 +458,24 @@
             let video_url = apVid.value.trim();
             if (pendImg) image_url = (await window.ATL_DB.uploadToBucket("media", pendImg, "projects")).publicUrl;
             if (pendVid) video_url = (await window.ATL_DB.uploadToBucket("media", pendVid, "projects-videos")).publicUrl;
-            const { error } = await client.from("projects").insert({ title: apTitle.value.trim(), category: apCat.value, image_url, video_url, description: apDesc.value.trim(), problem: apProb.value.trim(), solution: apSol.value.trim() });
+            const gallery = parseGalleryInput(apGalUrls.value);
+            for (const f of pendGallery) {
+              const up = await window.ATL_DB.uploadToBucket("media", f, "projects-gallery");
+              gallery.push({ type: "image", url: up.publicUrl });
+            }
+            const payload = {
+              title: apTitle.value.trim(),
+              category: apCat.value,
+              budget: apBudget.value.trim(),
+              fiverr_url: apFiv.value.trim(),
+              image_url,
+              video_url,
+              gallery,
+              description: apDesc.value.trim(),
+              problem: apProb.value.trim(),
+              solution: apSol.value.trim()
+            };
+            const { error } = await client.from("projects").insert(payload);
             if (error) throw error;
             await window.ATL_DB.writeLog("Added Project");
             await window.ATL_APP.refreshAll();
@@ -381,7 +494,7 @@
             <div class="grid-3"><label>Title <input id="adTitle" required /></label><label>Category <select id="adCat">${(d.categories.downloads || []).map((c) => `<option>${esc(c)}</option>`).join("")}</select></label><label>Version <input id="adVer" value="1.0" /></label></div>
             <div class="grid-2"><label>Thumb URL <input id="adImg" /></label><div class="dropzone" id="dzDlImg">Drag &amp; drop thumb <small id="lblDlImg">uploads to media</small><input type="file" id="adImgFile" accept="image/*" style="margin-top:6px;" /></div></div>
             <div class="grid-2"><label>External URL <input id="adUrl" type="url" /></label><div class="dropzone" id="dzDlFile">Drag &amp; drop file <small id="lblDlFile">uploads to downloads</small><input type="file" id="adFile" style="margin-top:6px;" /></div></div>
-            <label>Description <textarea id="adDesc" rows="2" required></textarea></label>
+            <label>Description <textarea id="adDesc" rows="2"></textarea></label>
             <button class="btn btn-primary" id="btnSaveDl" type="submit">Publish Download</button>
           </form><p class="status-msg" id="stDl"></p></div>
           <div class="panel table-wrap"><table><tr><th>Title</th><th>Category</th><th>Action</th></tr>${d.downloads.map((dl) => `<tr><td>${esc(dl.title)}</td><td>${esc(dl.category)}</td><td><button class="btn btn-danger btn-sm" data-del="downloads:${dl.id}">Delete</button></td></tr>`).join("")}</table></div>`;
@@ -474,13 +587,23 @@
         bindRowDeletes("faq");
       } else if (mod === "messages") {
         const { data: leads = [] } = await client.from("leads").select("*").order("created_at", { ascending: false });
-        box.innerHTML = `<div class="panel table-wrap"><h3>Leads &amp; Inbox</h3><table style="margin-top:12px;"><tr><th>Name</th><th>Email</th><th>Service</th><th>Message</th><th>Action</th></tr>${
-          leads.map((l) => `<tr><td>${esc(l.name)}</td><td>${esc(l.email)}</td><td>${esc(l.service || "")}</td><td>${esc(l.message || "")}</td><td><button class="btn btn-danger btn-sm" data-del="leads:${l.id}">Delete</button></td></tr>`).join("") || `<tr><td colspan="5">No leads yet.</td></tr>`
+        box.innerHTML = `<div class="panel table-wrap"><h3>Leads &amp; Inbox</h3><table style="margin-top:12px;"><tr><th>Name</th><th>Email</th><th>Service</th><th>Budget</th><th>Message</th><th>Action</th></tr>${
+          leads.map((l) => `<tr><td>${esc(l.name)}</td><td>${esc(l.email)}</td><td>${esc(l.service || "")}</td><td>${esc(l.budget || "-")}</td><td>${esc(l.message || "")}</td><td><button class="btn btn-danger btn-sm" data-del="leads:${l.id}">Delete</button></td></tr>`).join("") || `<tr><td colspan="6">No leads yet.</td></tr>`
         }</table></div>`;
         bindRowDeletes("messages");
       } else if (mod === "automation") {
         const au = d.automation || {};
-        box.innerHTML = `<div class="panel"><h3>Make.com &amp; Form</h3><form id="fAdmAu" class="form-stack" style="margin-top:12px;">
+        const mode = au.leadDelivery || (au.openMailDraft ? "both" : "inbox");
+        box.innerHTML = `<div class="panel"><h3>Lead Routing, Webhooks &amp; Form</h3><form id="fAdmAu" class="form-stack" style="margin-top:12px;">
+          <div class="routing-card">
+            <label>Lead Delivery Control
+              <select id="auDelivery">
+                <option value="inbox" ${mode === "inbox" ? "selected" : ""}>Admin Inbox Only (Save in Supabase)</option>
+                <option value="email_only" ${mode === "email_only" ? "selected" : ""}>Email Draft Only (Open Mail Client)</option>
+                <option value="both" ${mode === "both" ? "selected" : ""}>Both (Admin Inbox + Email Draft)</option>
+              </select>
+            </label>
+          </div>
           <label>Make Webhook <input id="auMake" value="${esc(au.makeWebhook || "")}" /></label>
           <label>Sheet Webhook <input id="auSheet" value="${esc(au.sheetWebhook || "")}" /></label>
           <label>Custom Form Embed URL <input id="auForm" value="${esc(au.customFormUrl || "")}" /></label>
@@ -489,9 +612,16 @@
         </form><p class="status-msg" id="stAu"></p></div>`;
         document.getElementById("fAdmAu").onsubmit = async (e) => {
           e.preventDefault();
+          const leadDelivery = auDelivery.value;
           await window.ATL_DB.saveSettingsPatch({
-            automation: { makeWebhook: auMake.value.trim(), sheetWebhook: auSheet.value.trim(), customFormUrl: auForm.value.trim(), openMailDraft: auMail.checked }
-          }, "Updated automation");
+            automation: {
+              leadDelivery,
+              makeWebhook: auMake.value.trim(),
+              sheetWebhook: auSheet.value.trim(),
+              customFormUrl: auForm.value.trim(),
+              openMailDraft: auMail.checked || leadDelivery === "both"
+            }
+          }, "Updated automation & lead routing");
           await window.ATL_APP.refreshAll();
           setStatus("stAu", "Saved.", "ok");
           notify("Automation saved", "ok");
@@ -499,10 +629,31 @@
       } else if (mod === "socials") {
         const s = d.socials || {};
         const keys = Object.keys(s);
-        box.innerHTML = `<div class="panel"><h3>Socials &amp; Platforms</h3><form id="fAdmSoc" class="form-stack" style="margin-top:12px;">
-          ${keys.map((k) => `<div class="toggle-row" style="flex-wrap:wrap;"><strong>${esc(s[k].label || k)}</strong><input data-soc-url="${esc(k)}" value="${esc(s[k].url || "")}" style="flex:1;min-width:200px;" /><input type="checkbox" data-soc-en="${esc(k)}" ${s[k].enabled ? "checked" : ""} /></div>`).join("")}
-          <button class="btn btn-primary" type="submit">Save Socials</button>
-        </form><p class="status-msg" id="stSoc"></p></div>`;
+        const fabItems = Array.isArray(d.fabItems) ? [...d.fabItems] : [];
+        box.innerHTML = `
+          <div class="panel" style="margin-bottom:18px;"><h3>Socials &amp; Platforms</h3><form id="fAdmSoc" class="form-stack" style="margin-top:12px;">
+            ${keys.map((k) => `<div class="toggle-row" style="flex-wrap:wrap;"><strong>${esc(s[k].label || k)}</strong><input data-soc-url="${esc(k)}" value="${esc(s[k].url || "")}" style="flex:1;min-width:200px;" /><input type="checkbox" data-soc-en="${esc(k)}" ${s[k].enabled ? "checked" : ""} /></div>`).join("")}
+            <button class="btn btn-primary" type="submit">Save Socials</button>
+          </form><p class="status-msg" id="stSoc"></p></div>
+
+          <div class="panel">
+            <h3>Floating Message Button (FAB) Menu Items</h3>
+            <p style="color:var(--muted);font-size:0.86rem;margin:6px 0 12px;">Add custom quick links or channels inside the vibrating blue message button.</p>
+            <div class="fab-editor-list" id="fabEditorList">${
+              fabItems.map((it, idx) => `
+                <div class="fab-editor-row" data-fab-idx="${idx}">
+                  <input class="fab-lbl" value="${esc(it.label || "")}" placeholder="Label (e.g. Telegram)" />
+                  <input class="fab-url" value="${esc(it.url || "")}" placeholder="https://... or #contact" />
+                  <input class="fab-ico" value="${esc(it.icon || "fa-solid fa-paper-plane")}" placeholder="fa-solid fa-..." />
+                  <button type="button" class="btn btn-danger btn-sm fab-rem">&times;</button>
+                </div>`).join("")
+            }</div>
+            <div class="card-actions" style="margin-top:12px;">
+              <button type="button" class="btn btn-ghost btn-sm" id="btnAddFabRow">+ Add FAB Link</button>
+              <button type="button" class="btn btn-primary btn-sm" id="btnSaveFab">Save FAB Menu</button>
+            </div>
+            <p class="status-msg" id="stFab"></p>
+          </div>`;
         document.getElementById("fAdmSoc").onsubmit = async (e) => {
           e.preventDefault();
           const next = { ...s };
@@ -513,6 +664,32 @@
           await window.ATL_APP.refreshAll();
           setStatus("stSoc", "Saved.", "ok");
           notify("Socials saved", "ok");
+        };
+        const listEl = document.getElementById("fabEditorList");
+        const bindRem = () => {
+          listEl.querySelectorAll(".fab-rem").forEach((b) => { b.onclick = () => b.closest(".fab-editor-row")?.remove(); });
+        };
+        bindRem();
+        document.getElementById("btnAddFabRow").onclick = () => {
+          const row = document.createElement("div");
+          row.className = "fab-editor-row";
+          row.innerHTML = `<input class="fab-lbl" placeholder="Label" /><input class="fab-url" placeholder="https://..." /><input class="fab-ico" value="fa-solid fa-paper-plane" /><button type="button" class="btn btn-danger btn-sm fab-rem">&times;</button>`;
+          listEl.appendChild(row);
+          bindRem();
+        };
+        document.getElementById("btnSaveFab").onclick = async () => {
+          const items = Array.from(listEl.querySelectorAll(".fab-editor-row"))
+            .map((r) => ({
+              label: r.querySelector(".fab-lbl")?.value.trim() || "",
+              url: r.querySelector(".fab-url")?.value.trim() || "",
+              icon: r.querySelector(".fab-ico")?.value.trim() || "fa-solid fa-paper-plane",
+              enabled: true
+            }))
+            .filter((x) => x.label && x.url);
+          await window.ATL_DB.saveSettingsPatch({ fab_items: items, fabItems: items }, "Updated FAB menu");
+          await window.ATL_APP.refreshAll();
+          setStatus("stFab", "FAB menu saved.", "ok");
+          notify("FAB menu saved", "ok");
         };
       } else if (mod === "logs") {
         const { data: logs = [] } = await client.from("activity_logs").select("*").order("created_at", { ascending: false }).limit(50);
