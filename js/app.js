@@ -138,31 +138,6 @@
     document.querySelectorAll(".view.active .reveal").forEach((el) => io.observe(el));
   }
 
-  function updateSheetPreview() {
-    const grid = document.getElementById("cfSheetGrid");
-    const ts = document.getElementById("cfSheetTimestamp");
-    if (!grid) return;
-
-    const srvSel = document.getElementById("cfService");
-    const customInp = document.getElementById("cfCustomSrv");
-    const chosenService =
-      srvSel?.value === "__custom__" ? (customInp?.value.trim() || "Custom Service") : (srvSel?.value || "General");
-
-    const rows = [
-      ["Source Type", state.inquiryContext.sourceType || "general"],
-      ["Reference Item", state.inquiryContext.sourceTitle || chosenService],
-      ["Name", document.getElementById("cfName")?.value.trim() || "-"],
-      ["Email", document.getElementById("cfEmail")?.value.trim() || "-"],
-      ["Country / Phone", `${document.getElementById("cfCountry")?.value.trim() || "-"} / ${document.getElementById("cfPhone")?.value.trim() || "-"}`],
-      ["Budget", document.getElementById("cfBudget")?.value.trim() || "Flexible"]
-    ];
-
-    grid.innerHTML = rows
-      .map(([k, v]) => `<div class="sheet-preview-cell"><span>${esc(k)}</span><strong>${esc(v)}</strong></div>`)
-      .join("");
-    if (ts) ts.textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  }
-
   function renderInquiryContextBanner() {
     const banner = document.getElementById("cfContextBanner");
     if (!banner) return;
@@ -189,7 +164,6 @@
       if (sti) sti.value = "";
       if (su) su.value = "";
       renderInquiryContextBanner();
-      updateSheetPreview();
     });
   }
 
@@ -209,7 +183,6 @@
     trackEvent("page_view", name);
     if (name === "contact") {
       renderInquiryContextBanner();
-      updateSheetPreview();
     }
     if (name === "admin" && window.ATL_ADMIN) window.ATL_ADMIN.render();
     observeReveals();
@@ -269,7 +242,6 @@
         msgInp.value = `Hi Asad, I would like to request a build similar to "${item.title}" (${item.category || "Automation"})${budgetVal ? ` — Budget: ${budgetVal}` : ""}.`;
       }
       renderInquiryContextBanner();
-      updateSheetPreview();
       notify(`"${item.title}" loaded into inquiry form`, "ok");
     }, 80);
   }
@@ -705,7 +677,6 @@
     document.getElementById("cfService").innerHTML = opts.join("");
     toggleCustomServiceField();
     renderInquiryContextBanner();
-    updateSheetPreview();
 
     const channels = [
       ...Object.entries(d.socials || {})
@@ -874,12 +845,8 @@
     trackEvent("session_start", document.referrer || "direct");
     window.ATL_INTRO.maybeShowIntro(state.data, false);
 
-    ["cfName", "cfEmail", "cfCountry", "cfPhone", "cfBudget", "cfCustomSrv"].forEach((id) => {
-      document.getElementById(id)?.addEventListener("input", updateSheetPreview);
-    });
     document.getElementById("cfService").addEventListener("change", () => {
       toggleCustomServiceField();
-      updateSheetPreview();
     });
     document.getElementById("rvTargetType")?.addEventListener("change", toggleReviewDownloadField);
 
@@ -1022,7 +989,6 @@
         state.inquiryContext = { sourceType: "general", sourceTitle: "", sourceUrl: "" };
         renderInquiryContextBanner();
         toggleCustomServiceField();
-        updateSheetPreview();
       } catch (err) {
         statusEl.textContent = err.message || "Could not submit inquiry.";
         statusEl.classList.add("err");

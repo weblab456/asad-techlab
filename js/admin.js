@@ -771,14 +771,23 @@
         };
         bindRowDeletes("faq");
       } else if (mod === "messages") {
-        const { data: leads = [] } = await client.from("leads").select("*").order("created_at", { ascending: false });
+        const leadsRes = await client.from("leads").select("*").order("created_at", { ascending: false });
+        const leads = leadsRes.data || [];
+        const leadsErr = leadsRes.error;
         box.innerHTML = `<div class="panel table-wrap">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
             <h3>Leads &amp; Inbox (Sheet-Ready)</h3>
             <button type="button" class="btn btn-ghost btn-sm" id="btnExportLeads"><i class="fa-solid fa-file-csv"></i> Export CSV</button>
           </div>
-          <table><tr><th>Name</th><th>Email</th><th>Country</th><th>Service</th><th>Budget</th><th>Message</th><th>Action</th></tr>${
-            leads.map((l) => `<tr><td>${esc(l.name)}</td><td>${esc(l.email)}</td><td>${esc(l.country || "-")}</td><td>${esc(l.service || "")}</td><td>${esc(l.budget || "-")}</td><td>${esc(l.message || "")}</td><td><button class="btn btn-danger btn-sm" data-del="leads:${l.id}">Delete</button></td></tr>`).join("") || `<tr><td colspan="7">No leads yet.</td></tr>`
+          ${leadsErr ? `<p class="status-msg err" style="margin-bottom:10px;">${esc(leadsErr.message)}</p>` : ""}
+          <table><tr><th>Name</th><th>Email</th><th>Country</th><th>Service</th><th>Budget</th><th>Source</th><th>Message</th><th>Action</th></tr>${
+            leads.map((l) => {
+              const srcLabel = [l.source_type, l.source_title].filter(Boolean).join(": ") || "general";
+              const srcCell = l.source_url
+                ? `<a href="${esc(l.source_url)}" target="_blank" rel="noopener" style="color:var(--cyan);">${esc(srcLabel)}</a>`
+                : esc(srcLabel);
+              return `<tr><td>${esc(l.name)}</td><td>${esc(l.email)}</td><td>${esc(l.country || "-")}</td><td>${esc(l.service || "")}</td><td>${esc(l.budget || "-")}</td><td>${srcCell}</td><td>${esc(l.message || "")}</td><td><button class="btn btn-danger btn-sm" data-del="leads:${l.id}">Delete</button></td></tr>`;
+            }).join("") || `<tr><td colspan="8">No leads yet.</td></tr>`
           }</table></div>`;
         document.getElementById("btnExportLeads")?.addEventListener("click", () => {
           downloadCSV(
@@ -791,6 +800,9 @@
               phone: l.phone || "",
               service: l.service || "",
               budget: l.budget || "",
+              source_type: l.source_type || "general",
+              source_title: l.source_title || "",
+              source_url: l.source_url || "",
               message: l.message || ""
             }))
           );
