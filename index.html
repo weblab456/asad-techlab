@@ -35,13 +35,13 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
   <link rel="stylesheet" href="./css/styles.css" />
 </head>
-<body>
+<body class="motion-ready">
 
   <header class="header">
     <div class="wrap header-inner">
       <a href="#home" class="brand" data-view="home">
         <img src="./assets/logo.png" alt="asad.techlab logo" class="brand-logo" />
-        <span class="brand-wordmark">
+        <span class="brand-wordmark animated-wordmark">
           <span class="brand-name">asad</span><span class="dot">.</span><span class="brand-lab">techlab</span>
         </span>
       </a>
@@ -84,7 +84,7 @@
 
       <div class="wrap section reveal">
         <div class="section-head">
-          <div><span class="pill">Core Offerings</span><h2>Automation &amp; Web Services</h2><p>Direct marketplace routing and custom engineering scopes.</p></div>
+          <div><span class="pill">Core Offerings</span><h2>Automation &amp; Web Services</h2><p>Check full details, visit live sites, open Fiverr gigs, or request a custom build.</p></div>
           <button type="button" class="btn btn-ghost btn-sm" data-view="services">All Services &rarr;</button>
         </div>
         <div class="grid-3" id="homeServicesGrid"></div>
@@ -93,7 +93,7 @@
       <div class="section-band">
         <div class="wrap section reveal">
           <div class="section-head">
-            <div><span class="pill">Case Studies</span><h2>Featured Systems</h2><p>Workflow architecture, problem breakdowns, and walkthrough media.</p></div>
+            <div><span class="pill">Case Studies</span><h2>Featured Systems</h2><p>Workflow architecture, live previews, video demos, and direct build requests.</p></div>
             <button type="button" class="btn btn-ghost btn-sm" data-view="projects">All Projects &rarr;</button>
           </div>
           <div class="grid-3" id="homeProjectsGrid"></div>
@@ -118,7 +118,7 @@
         </div>
         <div class="cta-box">
           <h2 style="font-size:clamp(1.7rem,3vw,2.35rem);margin-bottom:8px;">Ready to Automate Your Pipeline?</h2>
-          <p style="color:#dbeafe;max-width:540px;margin:0 auto 20px;">Submit your inquiry form or reach out through your preferred active channel.</p>
+          <p style="color:#dbeafe;max-width:540px;margin:0 auto 20px;">Submit your inquiry form with context pre-filled or reach out through your preferred active channel.</p>
           <div style="display:flex;justify-content:center;gap:12px;flex-wrap:wrap;">
             <button type="button" class="btn btn-primary" data-view="contact">Open Inquiry Form</button>
           </div>
@@ -128,7 +128,7 @@
 
     <section id="view-services" class="view">
       <div class="wrap section">
-        <div class="section-head"><div><span class="pill">Packages</span><h2>Services</h2><p>Filter by category and open active marketplace links.</p></div></div>
+        <div class="section-head"><div><span class="pill">Packages</span><h2>Services</h2><p>Inspect full descriptions, visit live sites, open Fiverr, or request a custom build.</p></div></div>
         <div class="filters" id="serviceFilters"></div>
         <div class="grid-3" id="servicesGrid"></div>
       </div>
@@ -136,7 +136,7 @@
 
     <section id="view-projects" class="view">
       <div class="wrap section">
-        <div class="section-head"><div><span class="pill">Case Studies</span><h2>Projects</h2><p>Inspect visuals, video demos, and architecture notes.</p></div></div>
+        <div class="section-head"><div><span class="pill">Case Studies</span><h2>Projects</h2><p>Inspect visuals, visit deployed sites, watch demos, or request a similar build.</p></div></div>
         <div class="filters" id="projectFilters"></div>
         <div class="grid-3" id="projectsGrid"></div>
       </div>
@@ -144,7 +144,7 @@
 
     <section id="view-downloads" class="view">
       <div class="wrap section">
-        <div class="section-head"><div><span class="pill">Resources</span><h2>Lab Downloads</h2><p>Tools, automation templates, scripts, and kits.</p></div></div>
+        <div class="section-head"><div><span class="pill">Resources</span><h2>Lab Downloads</h2><p>Tools, automation templates, scripts, kits, and companion links.</p></div></div>
         <div class="filters" id="downloadFilters"></div>
         <div class="grid-3" id="downloadsGrid"></div>
       </div>
@@ -250,14 +250,19 @@
     <section id="view-contact" class="view">
       <div class="wrap section">
         <div class="section-head">
-          <div><span class="pill">Direct Channels</span><h2>Contact Us</h2><p>Submit the form below, then choose whichever profile or channel you prefer.</p></div>
+          <div><span class="pill">Direct Channels</span><h2>Contact Us</h2><p>Submit your build request with structured details, or choose your preferred channel.</p></div>
         </div>
 
         <div class="contact-stack">
           <div class="panel" id="contactFormPanel">
             <div id="nativeFormWrap">
-              <h3 style="margin-bottom:12px;">Project Inquiry</h3>
+              <div class="context-banner hidden" id="cfContextBanner"></div>
+              <h3 style="margin-bottom:12px;">Project &amp; Build Inquiry</h3>
               <form id="contactForm" class="form-stack">
+                <input type="hidden" id="cfSourceType" value="general" />
+                <input type="hidden" id="cfSourceTitle" value="" />
+                <input type="hidden" id="cfSourceUrl" value="" />
+
                 <div class="grid-2">
                   <label>Full Name <input type="text" id="cfName" required placeholder="Your name" /></label>
                   <label>Email Address <input type="email" id="cfEmail" required placeholder="client@company.com" /></label>
@@ -270,8 +275,17 @@
                   <label>Service / Category <select id="cfService"></select></label>
                   <label>Estimated Budget <input type="text" id="cfBudget" placeholder="e.g. $500 - $2,000" /></label>
                 </div>
-                <label id="cfCustomSrvWrap" class="hidden">Custom Service Details <input type="text" id="cfCustomSrv" placeholder="Describe the custom service you need" /></label>
-                <label>Project Brief <textarea id="cfMsg" rows="4" required placeholder="Goals, integrations, timeline..."></textarea></label>
+                <label id="cfCustomSrvWrap" class="hidden">Custom Service / Reference Link <input type="text" id="cfCustomSrv" placeholder="Optional: describe custom scope or paste reference URL" /></label>
+                <label>Project Brief &amp; Requirements <textarea id="cfMsg" rows="4" required placeholder="Goals, integrations, timeline, features..."></textarea></label>
+
+                <div class="sheet-preview-box" id="cfSheetPreview" aria-live="polite">
+                  <div class="sheet-preview-head">
+                    <span><i class="fa-solid fa-table"></i> Structured Submission Preview (Sheet-Ready)</span>
+                    <small id="cfSheetTimestamp">Ready</small>
+                  </div>
+                  <div class="sheet-preview-grid" id="cfSheetGrid"></div>
+                </div>
+
                 <button type="submit" class="btn btn-primary" id="cfSubmitBtn">Send Inquiry <i class="fa-solid fa-paper-plane"></i></button>
               </form>
               <p class="status-msg" id="cfStatus"></p>
@@ -298,9 +312,9 @@
       </div>
     </section>
 
-    <section id="view-admin" class="view">
-      <div class="wrap section" style="padding-top:28px;">
-        <div class="section-head" style="margin-bottom:18px;">
+    <section id="view-admin" class="view admin-view">
+      <div class="wrap section admin-section-pad">
+        <div class="section-head admin-topbar">
           <div><span class="pill">Control Room</span><h2>Admin Panel</h2></div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" class="btn btn-ghost btn-sm" data-view="home">View Site</button>
@@ -311,6 +325,7 @@
         <div class="admin-shell">
           <aside class="admin-side">
             <button class="adm-btn active" data-mod="overview"><i class="fa-solid fa-gauge"></i> Overview</button>
+            <button class="adm-btn" data-mod="visitors"><i class="fa-solid fa-chart-line"></i> Visitors &amp; Traffic</button>
             <button class="adm-btn" data-mod="intro"><i class="fa-solid fa-film"></i> Intro Videos</button>
             <button class="adm-btn" data-mod="backgrounds"><i class="fa-solid fa-image"></i> Page Backgrounds</button>
             <button class="adm-btn" data-mod="home"><i class="fa-solid fa-house"></i> Home &amp; About Us</button>
@@ -333,7 +348,7 @@
 
   <div class="fab-wrap">
     <div class="fab-menu hidden" id="fabMenu"></div>
-    <button type="button" class="fab-btn" id="fabBtn" aria-label="Message launcher"><i class="fa-solid fa-message"></i></button>
+    <button type="button" class="fab-btn fab-vibrate" id="fabBtn" aria-label="Message launcher"><i class="fa-solid fa-message"></i></button>
   </div>
 
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
@@ -354,7 +369,7 @@
   </div>
 
   <div class="overlay" id="detailModal">
-    <div class="modal-box">
+    <div class="modal-box modal-wide">
       <button type="button" class="modal-x" id="closeDetailModal">&times;</button>
       <div id="detailModalBody"></div>
     </div>
@@ -376,7 +391,7 @@
 
   <footer class="footer">
     <div class="wrap footer-inner">
-      <span class="footer-trigger" id="footerAdminTrigger" title="Triple-click for Admin">&copy; <span id="yearNow"></span> <strong>asad.techlab</strong></span>
+      <span class="footer-trigger" id="footerAdminTrigger" title="Triple-click for Admin">&copy; <span id="yearNow"></span> <strong class="animated-wordmark">asad.techlab</strong></span>
       <div class="footer-links" id="footerDynamicLinks"></div>
     </div>
   </footer>
