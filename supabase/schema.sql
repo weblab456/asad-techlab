@@ -1,4 +1,4 @@
--- asad.techlab Supabase Schema, Storage Policies & RLS (Updated with Reviews)
+-- asad.techlab Supabase Schema, Storage Policies & RLS (Upgraded)
 
 create extension if not exists "pgcrypto";
 
@@ -31,29 +31,39 @@ create table if not exists public.site_settings (
   categories jsonb not null default '{"services":[],"projects":[],"downloads":[]}'::jsonb,
   socials jsonb not null default '{}'::jsonb,
   custom_socials jsonb not null default '[]'::jsonb,
+  fab_items jsonb not null default '[]'::jsonb,
   automation jsonb not null default '{}'::jsonb,
   intro_videos jsonb not null default '{
-    "en": {"enabled": false, "url": ""},
-    "ur": {"enabled": false, "url": ""}
+    "en": {"enabled": false, "url": "", "poster": ""},
+    "ur": {"enabled": false, "url": "", "poster": ""}
   }'::jsonb,
   reviews_enabled boolean not null default true,
   updated_at timestamptz not null default now()
 );
 
 alter table public.site_settings
-  add column if not exists reviews_enabled boolean not null default true;
+  add column if not exists reviews_enabled boolean not null default true,
+  add column if not exists fab_items jsonb not null default '[]'::jsonb;
 
 create table if not exists public.services (
   id uuid primary key default gen_random_uuid(),
   category text not null default 'AI Automation',
   title text not null,
   description text not null default '',
+  price text not null default '',
+  website_url text not null default '',
   image_url text not null default '',
+  gallery jsonb not null default '[]'::jsonb,
   fiverr_url text not null default '',
   upwork_url text not null default '',
   sort_order int not null default 0,
   created_at timestamptz not null default now()
 );
+
+alter table public.services
+  add column if not exists price text not null default '',
+  add column if not exists website_url text not null default '',
+  add column if not exists gallery jsonb not null default '[]'::jsonb;
 
 create table if not exists public.projects (
   id uuid primary key default gen_random_uuid(),
@@ -62,11 +72,19 @@ create table if not exists public.projects (
   description text not null default '',
   problem text not null default '',
   solution text not null default '',
+  budget text not null default '',
+  fiverr_url text not null default '',
   image_url text not null default '',
   video_url text not null default '',
+  gallery jsonb not null default '[]'::jsonb,
   sort_order int not null default 0,
   created_at timestamptz not null default now()
 );
+
+alter table public.projects
+  add column if not exists budget text not null default '',
+  add column if not exists fiverr_url text not null default '',
+  add column if not exists gallery jsonb not null default '[]'::jsonb;
 
 create table if not exists public.downloads (
   id uuid primary key default gen_random_uuid(),
@@ -125,7 +143,7 @@ create table if not exists public.activity_logs (
 
 -- Seed default settings row
 insert into public.site_settings (
-  id, backgrounds, home, about, categories, socials, custom_socials, automation, intro_videos, reviews_enabled
+  id, backgrounds, home, about, categories, socials, custom_socials, fab_items, automation, intro_videos, reviews_enabled
 ) values (
   'main',
   '{
@@ -177,8 +195,9 @@ insert into public.site_settings (
     "discord": {"enabled": false, "label": "Discord", "url": "https://discord.com", "icon": "fa-brands fa-discord"}
   }'::jsonb,
   '[]'::jsonb,
-  '{"makeWebhook":"","sheetWebhook":"","customFormUrl":"","openMailDraft":true}'::jsonb,
-  '{"en":{"enabled":false,"url":""},"ur":{"enabled":false,"url":""}}'::jsonb,
+  '[]'::jsonb,
+  '{"makeWebhook":"","sheetWebhook":"","customFormUrl":"","openMailDraft":true,"leadDelivery":"inbox"}'::jsonb,
+  '{"en":{"enabled":false,"url":"","poster":""},"ur":{"enabled":false,"url":"","poster":""}}'::jsonb,
   true
 )
 on conflict (id) do nothing;
