@@ -64,15 +64,17 @@
       discord: { enabled: false, label: "Discord", url: "https://discord.com", icon: "fa-brands fa-discord" }
     },
     customSocials: [],
+    fabItems: [],
     automation: {
       makeWebhook: "",
       sheetWebhook: "",
       customFormUrl: "",
-      openMailDraft: true
+      openMailDraft: true,
+      leadDelivery: "inbox"
     },
     introVideos: {
-      en: { enabled: false, url: "" },
-      ur: { enabled: false, url: "" }
+      en: { enabled: false, url: "", poster: "" },
+      ur: { enabled: false, url: "", poster: "" }
     },
     reviewsEnabled: true,
     reviews: [],
@@ -94,6 +96,7 @@
       categories: { ...DEFAULT_STATE.categories, ...(row.categories || {}) },
       socials: { ...DEFAULT_STATE.socials, ...(row.socials || {}) },
       customSocials: Array.isArray(row.custom_socials) ? row.custom_socials : [],
+      fabItems: Array.isArray(row.fab_items) ? row.fab_items : [],
       automation: { ...DEFAULT_STATE.automation, ...(row.automation || {}) },
       introVideos: {
         en: { ...DEFAULT_STATE.introVideos.en, ...(row.intro_videos?.en || {}) },
@@ -133,7 +136,10 @@
       category: r.category,
       title: r.title,
       desc: r.description,
+      price: r.price || "",
+      websiteUrl: r.website_url || "",
       image: r.image_url,
+      gallery: Array.isArray(r.gallery) ? r.gallery : [],
       fiverrUrl: r.fiverr_url,
       upworkUrl: r.upwork_url
     }));
@@ -144,8 +150,11 @@
       desc: r.description,
       problem: r.problem,
       solution: r.solution,
+      budget: r.budget || "",
+      fiverrUrl: r.fiverr_url || "",
       image: r.image_url,
-      videoUrl: r.video_url
+      videoUrl: r.video_url,
+      gallery: Array.isArray(r.gallery) ? r.gallery : []
     }));
     state.downloads = dlData.map((r) => ({
       id: r.id,
@@ -230,7 +239,12 @@
 
   async function saveSettingsPatch(patch, logAction) {
     if (!client) throw new Error("Supabase config is missing in js/config.js.");
-    const payload = { id: "main", ...patch, updated_at: new Date().toISOString() };
+    const cleanPatch = { ...patch };
+    if (Array.isArray(cleanPatch.fabItems) && !Array.isArray(cleanPatch.fab_items)) {
+      cleanPatch.fab_items = cleanPatch.fabItems;
+    }
+    delete cleanPatch.fabItems;
+    const payload = { id: "main", ...cleanPatch, updated_at: new Date().toISOString() };
     const { error } = await client.from("site_settings").upsert(payload, { onConflict: "id" });
     if (error) throw error;
     if (logAction) await writeLog(logAction);
