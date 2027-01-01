@@ -1,4 +1,4 @@
--- asad.techlab Supabase Schema, Storage Policies & RLS (Upgraded)
+-- asad.techlab Supabase Schema, Storage Policies & RLS (Upgraded v2)
 
 create extension if not exists "pgcrypto";
 
@@ -73,6 +73,7 @@ create table if not exists public.projects (
   problem text not null default '',
   solution text not null default '',
   budget text not null default '',
+  website_url text not null default '',
   fiverr_url text not null default '',
   image_url text not null default '',
   video_url text not null default '',
@@ -83,6 +84,7 @@ create table if not exists public.projects (
 
 alter table public.projects
   add column if not exists budget text not null default '',
+  add column if not exists website_url text not null default '',
   add column if not exists fiverr_url text not null default '',
   add column if not exists gallery jsonb not null default '[]'::jsonb;
 
@@ -92,6 +94,7 @@ create table if not exists public.downloads (
   title text not null,
   description text not null default '',
   version text not null default '1.0',
+  website_url text not null default '',
   image_url text not null default '',
   external_url text not null default '',
   file_path text not null default '',
@@ -99,6 +102,9 @@ create table if not exists public.downloads (
   sort_order int not null default 0,
   created_at timestamptz not null default now()
 );
+
+alter table public.downloads
+  add column if not exists website_url text not null default '';
 
 create table if not exists public.reviews (
   id uuid primary key default gen_random_uuid(),
@@ -130,9 +136,17 @@ create table if not exists public.leads (
   phone text not null default '',
   service text not null default '',
   budget text not null default '',
+  source_type text not null default 'general',
+  source_title text not null default '',
+  source_url text not null default '',
   message text not null,
   created_at timestamptz not null default now()
 );
+
+alter table public.leads
+  add column if not exists source_type text not null default 'general',
+  add column if not exists source_title text not null default '',
+  add column if not exists source_url text not null default '';
 
 create table if not exists public.activity_logs (
   id uuid primary key default gen_random_uuid(),
